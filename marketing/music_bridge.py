@@ -170,9 +170,9 @@ def reference_inbox():
     return DATA / 'referencias-pendientes'
 
 
-def pcm_duration(path, minimum=10):
+def pcm_duration(path, minimum=10, channels=(1,2)):
     with wave.open(str(path), 'rb') as audio:
-        if audio.getnchannels() not in (1, 2) or audio.getsampwidth() != 2 or not 8000 <= audio.getframerate() <= 48000:
+        if audio.getnchannels() not in channels or audio.getsampwidth() != 2 or not 8000 <= audio.getframerate() <= 48000:
             raise ValueError('El ritmo de referencia debe ser un WAV mono o estéreo de 16 bits.')
         frames = audio.getnframes()
         duration = frames / audio.getframerate()
@@ -184,9 +184,9 @@ def pcm_duration(path, minimum=10):
         return duration
 
 
-def read_wav_upload(handler, path):
+def read_wav_upload(handler, path, max_bytes=MAX_REFERENCE_BYTES):
     size = int(handler.headers.get('Content-Length', '0'))
-    if handler.headers.get('Content-Type', '').split(';')[0] != 'audio/wav' or not 44 < size <= MAX_REFERENCE_BYTES:
+    if handler.headers.get('Content-Type', '').split(';')[0] != 'audio/wav' or not 44 < size <= max_bytes:
         raise ValueError('Usá un WAV de hasta 10 minutos.')
     with path.open('wb') as output:
         while size:
@@ -281,14 +281,25 @@ def serve_accompaniment(handler):
         DATA.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.acompanamiento-', dir=DATA) as temporary:
             folder=Path(temporary);raw=folder/'entrada.wav';source=folder/'voz.wav';output=folder/'mezcla.wav'
-            read_wav_upload(handler,raw);pcm_duration(raw,minimum=.25)
+            paired=query.get('reference',[''])[0]=='paired'
+            read_wav_upload(handler,raw,MAX_REFERENCE_BYTES*(2 if paired else 1));pcm_duration(raw,minimum=.25,channels=(4,) if paired else (1,2))
+            rhythm=None
+            if paired:
+                import numpy as np
+                with wave.open(str(raw),'rb') as upload:
+                    raw_rate=upload.getframerate();data=np.frombuffer(upload.readframes(upload.getnframes()),'<i2').reshape(-1,4)
+                for filename,part in [('voz-separada.wav',data[:,:2]),('ritmo-original.wav',data[:,2:])]:
+                    with wave.open(str(folder/filename),'wb') as output_file:
+                        output_file.setparams((2,2,raw_rate,0,'NONE','not compressed'));output_file.writeframes(part.astype('<i2').tobytes())
+                raw=folder/'voz-separada.wav';rhythm=folder/'ritmo-original.wav'
             ffmpeg(ffmpeg_path(),'-i',raw,'-ac','2','-ar','44100','-c:a','pcm_s16le',source)
             bpm=float(query['bpm'][0]) if query.get('bpm') else None
             key=int(query['key'][0]) if query.get('key') else None
             if key is not None and not 0<=key<24:raise ValueError('Elegí una tonalidad válida.')
             detail=render_accompaniment(source,output,ROOT/'instrumentos.zip',ffmpeg_path(),
                 style=query.get('style',['rock'])[0],bpm=bpm,key=key,
-                drum_level=float(query.get('drums',['35'])[0])/100,guitar_level=float(query.get('guitar',['30'])[0])/100,report=report)
+                drum_level=float(query.get('drums',['35'])[0])/100,guitar_level=float(query.get('guitar',['30'])[0])/100,report=report,rhythm_source=rhythm,
+                first_beat=float(query['firstBeat'][0]) if query.get('firstBeat') else None)
             handler.send_response(200)
             handler.send_header('Content-Type','audio/wav')
             handler.send_header('Content-Length',str(output.stat().st_size))
@@ -581,6 +592,14 @@ def manage(data, action):
                 request['instrumental'] = mark_instrumental
         elif action == 'save':
             request['saved'] = True
+            if 'playbackRate' in data:
+                rate=float(data['playbackRate'])
+                if not .5<=rate<=1.75:raise ValueError('La velocidad debe estar entre 0,5 y 1,75.')
+                request['playbackRate']=rate
+            if data.get('uploadRootId'):
+                root=str(data['uploadRootId'])
+                if not re.fullmatch(r'[a-f0-9]{32}',root):raise ValueError('El audio original no es válido.')
+                request.update(uploadRootId=root,origin='uploaded')
         temp = folder / 'request.tmp'
         temp.write_text(json.dumps(request, ensure_ascii=False), encoding='utf-8')
         temp.replace(folder / 'request.json')
@@ -672,11 +691,13 @@ def save_audio_version(handler, track_id):
             except FileNotFoundError:
                 pass  # The original can also be a recording saved only in the browser.
         request.update(name=name, duration=duration, saved=True, parentId=parent_id, audioEdit=True)
+        root=query.get('uploadRootId',[''])[0]
+        if root and re.fullmatch(r'[a-f0-9]{32}',root):request.update(uploadRootId=root,origin='uploaded')
         if kind == 'voice':
             request.update(voiceOnly=True, recordedVoice=False, instrumental=False, lyrics='')
         if kind == 'arranged':
             request.update(voiceOnly=False, recordedVoice=True, instrumental=False, style=query.get('style',['rock'])[0][:40],galleryStyle=query.get('style',['rock'])[0][:40])
-            if query.get('backing')==['sampled-instruments-v1']:request['backing']='sampled-instruments-v1'
+            if query.get('backing',[''])[0] in ('sampled-instruments-v1','sampled-instruments-v2'):request['backing']=query['backing'][0]
             if query.get('bpm'):
                 bpm=float(query['bpm'][0])
                 if 45<=bpm<=200:request['bpm']=bpm
@@ -732,7 +753,7 @@ def replace_audio(handler, track_id):
                 request['instrumental'] = False
                 request['style'] = style
                 request['galleryStyle'] = style
-                if query.get('backing') == ['sampled-instruments-v1']:request['backing'] = 'sampled-instruments-v1'
+                if query.get('backing',[''])[0] in ('sampled-instruments-v1','sampled-instruments-v2'):request['backing']=query['backing'][0]
                 if query.get('bpm'):
                     bpm=float(query['bpm'][0])
                     if 45<=bpm<=200:request['bpm']=bpm

@@ -19,10 +19,11 @@ def read_pcm(path):
         return np.frombuffer(f.readframes(f.getnframes()), '<i2').reshape(-1, 2).astype('float32') / 32768
 
 
-def analyse(source, mono_path, binary, bpm=None, key=None):
+def analyse(source, mono_path, binary, bpm=None, key=None, first_beat=None):
     ffmpeg(binary, '-i', source, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', mono_path)
     with wave.open(str(mono_path), 'rb') as f:
         data = np.frombuffer(f.readframes(f.getnframes()), '<i2').astype('float32') / 32768
+    explicit_bpm=bpm is not None
     hop, n, sr = 320, 2048, 16000
     window = np.hanning(n).astype('float32')
     pitch, rms, novelty = [], [], []
@@ -70,16 +71,43 @@ def analyse(source, mono_path, binary, bpm=None, key=None):
         selected = int(np.argmax(scores));period=float(lags[selected]);confidence=float(correlation[selected]/max(energy,1e-9));bpm=60*fps/period
     else:
         period=60*fps/bpm;lag=max(1,round(period));confidence=float(np.dot(flux[lag:],flux[:-lag])/max(energy,1e-9))
-    count=max(1,round(period));phase=int(np.bincount(np.arange(len(flux))%count,weights=flux,minlength=count).argmax())
+    # Dynamic beat tracking follows local timing; a syllable is not itself a
+    # beat. A log-interval penalty prevents arbitrary jumps between consonants.
+    normalized=flux/max(float(np.percentile(flux,90)),1e-8)
+    normalized=np.minimum(normalized,3.)
+    cumulative=np.zeros(len(flux));links=np.full(len(flux),-1,dtype=int)
+    lags=np.arange(max(1,round(period*.75)),max(2,round(period*1.30))+1)
+    penalty=18*np.log(lags/period)**2
+    for frame in range(len(flux)):
+        valid=lags<=frame
+        if valid.any():
+            offsets=lags[valid];scores=cumulative[frame-offsets]-penalty[valid]
+            winner=int(np.argmax(scores))
+            if scores[winner]>0:links[frame]=frame-offsets[winner];cumulative[frame]=scores[winner]*.96
+        cumulative[frame]+=normalized[frame]
     duration=len(data)/sr
-    beats=[]
-    for predicted in np.arange(phase,len(flux),period):
-        first=max(0,round(predicted-period*.10));last=min(len(flux),round(predicted+period*.10)+1)
-        found=first+int(np.argmax(flux[first:last])) if last>first else predicted
-        # Follow local attacks gently, keeping a stable meter between phrases.
-        at=(predicted+.55*np.clip(found-predicted,-period*.10,period*.10))/fps+n/(2*sr)
-        if at<duration:beats.append(float(at))
-    if not beats:beats=[0.]
+    active_frames=np.flatnonzero(level>max(.003,float(np.percentile(level,80))*.10))
+    first_active=int(active_frames[0]) if len(active_frames) else 0
+    last_active=int(active_frames[-1]) if len(active_frames) else len(flux)-1
+    last_range=np.arange(max(first_active,last_active-round(period*1.5)),last_active+1)
+    cursor=int(last_range[np.argmax(cumulative[last_range])]);path=[]
+    while cursor>=first_active-round(period*.4):
+        path.append(cursor)
+        if links[cursor]<0:break
+        cursor=int(links[cursor])
+    path=np.array(path[::-1],dtype=float)
+    if explicit_bpm and first_beat is None:first_beat=float(path[0]/fps+n/(2*sr)) if len(path) else first_active/fps
+    if first_beat is not None:
+        if not 0<=first_beat<duration:raise ValueError('El primer golpe debe estar dentro del audio.')
+        # A manually marked downbeat is authoritative. Follow the supplied
+        # pulse without snapping it to an unrelated consonant.
+        beats=list(np.arange(first_beat,duration,60/bpm))
+    else:
+        beats=list(path/fps+n/(2*sr))
+    if not beats:beats=[first_active/fps]
+    # Keep timing changes smooth across free sung phrases and pauses.
+    if len(beats)>2 and not explicit_bpm:
+        intervals=np.diff(beats);actual=float(np.median(intervals));bpm=60/actual
     histogram=np.zeros(12)
     valid=np.isfinite(pitch)&(level>max(.004,float(np.percentile(level,65))*.25))
     for midi,weight in zip(pitch[valid],level[valid]):histogram[round(midi)%12]+=weight
@@ -110,28 +138,37 @@ def arrangement_chords(analysis):
     scale=[0,2,3,5,7,8,10] if minor else [0,2,4,5,7,9,11]
     qualities=[3,3,4,3,3,4,4] if minor else [4,3,3,4,4,3,3]
     candidates=[((tonic+root)%12,qualities[i]) for i,root in enumerate(scale) if i!=6]
-    beats=analysis['beats'];chords=[];previous=(tonic,3 if minor else 4)
+    beats=analysis['beats'];histograms=[]
     for i in range(0,len(beats),4):
         start=beats[i];end=beats[i+4] if i+4<len(beats) else analysis['duration']
         a,b=max(0,round((start-analysis['frameOffset'])/analysis['hop'])),round((end-analysis['frameOffset'])/analysis['hop']);hist=np.zeros(12)
         for note,weight in zip(analysis['pitch'][a:b],analysis['rms'][a:b]):
             if np.isfinite(note):hist[round(note)%12]+=weight
-        if hist.sum()>.02:
-            scores=[]
-            for root,third in candidates:
-                score=hist[root]*1.2+hist[(root+third)%12]+hist[(root+7)%12]
-                if (root,third)==previous:score+=hist.sum()*.08
-                scores.append((score,root,third))
-            _,root,third=max(scores);previous=(root,third)
-        chords.append(previous)
-    return chords
+        histograms.append(hist/max(hist.sum(),1e-8))
+    if not histograms:return [(tonic,3 if minor else 4)]
+    scores=np.zeros((len(histograms),len(candidates)));previous=np.zeros_like(scores,dtype=int)
+    for bar,hist in enumerate(histograms):
+        for j,(root,third) in enumerate(candidates):
+            own=hist[root]*1.15+hist[(root+third)%12]+hist[(root+7)%12]*.9
+            if bar:
+                transitions=scores[bar-1]-np.array([0 if k==j else .23 for k in range(len(candidates))])
+                previous[bar,j]=transitions.argmax();own+=transitions.max()
+            else:own+=.18 if root==tonic else 0
+            scores[bar,j]=own
+    index=int(scores[-1].argmax());chords=[]
+    for bar in range(len(histograms)-1,-1,-1):
+        chords.append(candidates[index]);index=int(previous[bar,index])
+    return chords[::-1]
 
 
-def render_accompaniment(source, output, archive, binary, style='rock', bpm=None, key=None, drum_level=.35, guitar_level=.30, report=lambda message:None):
+def render_accompaniment(source, output, archive, binary, style='rock', bpm=None, key=None, drum_level=.35, guitar_level=.30, report=lambda message:None, rhythm_source=None, first_beat=None):
     if style not in STYLES:raise ValueError('Elegí uno de los estilos de acompañamiento disponibles.')
     if not all(0<=value<=1 for value in (drum_level,guitar_level)):raise ValueError('Revisá el volumen de los instrumentos.')
     report('Leyendo el pulso y las notas de tu voz…')
-    analysis=analyse(source,output.with_name('analisis-voz.wav'),binary,bpm,key)
+    analysis=analyse(source,output.with_name('analisis-voz.wav'),binary,bpm,key,first_beat)
+    if rhythm_source:
+        rhythm=analyse(rhythm_source,output.with_name('analisis-ritmo.wav'),binary,bpm,key,first_beat)
+        for field in ('bpm','confidence','estimated','beats'):analysis[field]=rhythm[field]
     voice=read_pcm(source);length=len(voice);drums=np.zeros(length,dtype='float32');guitar=np.zeros(length,dtype='float32')
     bank=load_samples(archive);chords=arrangement_chords(analysis);notes=[];events=[]
     def place(target,sample,at,gain):
@@ -159,13 +196,13 @@ def render_accompaniment(source, output, archive, binary, style='rock', bpm=None
         if snare:place(drums,bank['snare'],at,.65);events.append(('snare',round(at,3)))
         for half in [0,.5]:place(drums,bank['hat'],at+half*beat,.16 if half else .22)
         if style=='rock' and phase==2:place(drums,bank['kick'],at+beat*.5,.45)
-        root,third=chords[min(len(chords)-1,i//4)];base=48+root
+        root,third=chords[min(len(chords)-1,i//4)];base=40+(root-40)%12
         chord=[base,base+7,base+12] if style=='rock' else [base,base+third,base+7]
-        times=[(at, .72), (at+beat*.5,.35)] if style in ('rock','urban','gospel') else [(at, .60)]
+        times=[(at, .80)] if style=='rock' and phase in (0,2) else [(at,.38)] if style=='rock' else [(at,.65),(at+beat*.5,.26)] if style in ('urban','gospel') else [(at,.60)]
         if style=='reggae':times=[(at+beat*.5,.70)]
         if style in ('ballad','worship') and phase%2:times=[]
         for when,gain in times:
-            hold=beat*(.65 if style in ('rock','reggae','urban') else 1.6)
+            hold=beat*(1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8)
             for j,midi in enumerate(chord):place(guitar,guitar_note(midi,hold),when+j*.012,gain/3)
             notes.append({'time':round(when,3),'root':int(root),'minor':third==3})
     # Backing fades in extended pauses; the vocal array is never processed.
@@ -191,8 +228,14 @@ def render_accompaniment(source, output, archive, binary, style='rock', bpm=None
     positive=backing>1e-8;negative=backing<-1e-8
     safe[positive]=np.minimum(1,np.maximum(0,(32767/32768-voice[positive])/backing[positive]))
     safe[negative]=np.minimum(1,np.maximum(0,(-1-voice[negative])/backing[negative]))
-    mixed=voice+backing*safe
+    step=round(RATE*.01)
+    chunk=np.array([safe[i:i+step].min() for i in range(0,length,step)])
+    for _ in range(4):chunk=np.minimum(chunk,np.minimum(np.r_[chunk[0],chunk[:-1]],np.r_[chunk[1:],chunk[-1]]))
+    envelope=np.interp(np.arange(length),np.arange(len(chunk))*step,chunk).astype('float32')
+    # Rare half-block edge cases can only lower the instruments, never the voice.
+    envelope=np.minimum(envelope,np.min(safe,axis=1))
+    mixed=voice+backing*envelope[:,None]
     with wave.open(str(output),'wb') as f:
         f.setparams((2,2,RATE,0,'NONE','not compressed'));f.writeframes(np.rint(np.clip(mixed,-1,32767/32768)*32768).astype('<i2').tobytes())
     report('Acompañamiento listo. Tu voz conserva sus tiempos y su afinación.')
-    return {k:analysis[k] for k in ('bpm','confidence','estimated','key')}|{'method':'sampled-instruments-v1','voiceUnchanged':True,'instruments':['Batería','Guitarra eléctrica' if electric else 'Guitarra acústica'],'drumLevel':drum_level,'guitarLevel':guitar_level,'beats':len(analysis['beats']),'guitarEvents':len(notes),'duration':length/RATE,'firstBeat':analysis['beats'][0]}
+    return {k:analysis[k] for k in ('bpm','confidence','estimated','key')}|{'method':'sampled-instruments-v2','rhythmReference':'original' if rhythm_source else 'voice','beatTimes':[round(float(at),4) for at in analysis['beats']],'chords':[{'root':int(root),'third':int(third)} for root,third in chords],'voiceUnchanged':True,'instruments':['Batería','Guitarra eléctrica' if electric else 'Guitarra acústica'],'drumLevel':drum_level,'guitarLevel':guitar_level,'beats':len(analysis['beats']),'guitarEvents':len(notes),'duration':length/RATE,'firstBeat':analysis['beats'][0]}

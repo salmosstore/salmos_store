@@ -6,7 +6,7 @@
   const offline=(size,channels=2)=>new OfflineAudioContext(channels,Math.max(1,size),rate);
   const instruments={
     kick:'Bombo',snare:'Redoblante',clap:'Palmas',hat:'Hi-hat cerrado',openHat:'Hi-hat abierto',
-    tom:'Tom',shaker:'Shaker',cymbal:'Platillo',bass:'Bajo',keys:'Teclas',pluck:'Cuerda pulsada',bell:'Campana',pad:'Sintetizador'
+    acoustic:'Guitarra acústica',electric:'Guitarra eléctrica',tom:'Tom',shaker:'Shaker',cymbal:'Platillo',bass:'Bajo',keys:'Teclas',pluck:'Cuerda pulsada',bell:'Campana',pad:'Sintetizador'
   };
   const drums=new Set(['kick','snare','clap','hat','openHat','tom','shaker','cymbal']);
   const noteNames=['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
@@ -26,11 +26,24 @@
     rnb:'urban',worship:'acoustic',gospel:'rock',ballad:'acoustic',bossa:'acoustic',lofi:'acoustic',merengue:'salsa'
   };
   const instrumentPatterns={
-    kick:[0,2],snare:[1,2],clap:[1,2],hat:[.5,1],openHat:[.5,2],
+    acoustic:[0,1,60],electric:[0,1,57],kick:[0,2],snare:[1,2],clap:[1,2],hat:[.5,1],openHat:[.5,2],
     tom:[3,4],shaker:[.5,.5],cymbal:[0,4],bass:[0,2,36],
     keys:[1,2,60],pluck:[.5,1,60],bell:[2,4,72],pad:[0,4,60]
   };
 
+  const sampleBuffers=new Map();let samplesLoading;
+  const sampleNames=['kick','snare','hat','acoustic-C3','acoustic-C4','electric-A2','electric-A3'];
+  function loadSamples(){
+    if(samplesLoading)return samplesLoading;
+    samplesLoading=(async()=>{const ctx=offline(1);await Promise.all(sampleNames.map(async name=>{const response=await fetch('instrumentos/'+name+'.wav');if(!response.ok)throw Error('Falta cargar la biblioteca de instrumentos de esta actualización.');sampleBuffers.set(name,await ctx.decodeAudioData(await response.arrayBuffer()));}));})().catch(error=>{samplesLoading=null;throw error;});return samplesLoading;
+  }
+  function recordedSample(instrument,pitch){
+    if(['kick','snare','hat'].includes(instrument))return {buffer:sampleBuffers.get(instrument),ratio:1};
+    if(['acoustic','electric','pluck'].includes(instrument)){
+      const choices=instrument==='electric'?[['electric-A2',45],['electric-A3',57]]:[['acoustic-C3',48],['acoustic-C4',60]];
+      const [name,root]=choices.sort((a,b)=>Math.abs(a[1]-pitch)-Math.abs(b[1]-pitch))[0];return {buffer:sampleBuffers.get(name),ratio:2**((pitch-root)/12)};
+    }
+  }
   function bufferNoise(ctx){
     const noise=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),data=noise.getChannelData(0);
     let seed=217;
@@ -43,7 +56,15 @@
 
   function strike(ctx,dest,instrument,start,length,pitch,level,noise){
     if(!level||length<=0)return;
-    const gain=ctx.createGain(),end=start+length;
+    const gain=ctx.createGain(),end=start+Math.max(.025,length);
+    const sample=recordedSample(instrument,pitch);
+    if(sample?.buffer){
+      const source=ctx.createBufferSource();source.buffer=sample.buffer;source.playbackRate.value=sample.ratio;
+      const stop=Math.min(end,start+source.buffer.duration/sample.ratio);gain.gain.setValueAtTime(level,start);
+      gain.gain.setValueAtTime(level,Math.max(start,stop-.018));gain.gain.linearRampToValueAtTime(0,stop);
+      source.connect(gain).connect(dest);source.start(start);source.stop(stop);source.onended=()=>{source.disconnect();gain.disconnect();};
+      return ()=>{try{source.stop();}catch{}source.disconnect();gain.disconnect();};
+    }
     const disconnect=()=>gain.disconnect();
     gain.gain.setValueAtTime(.0001,start);
     gain.gain.linearRampToValueAtTime(level,start+Math.min(.014,length/4));
@@ -79,7 +100,9 @@
     const value={start,end,bpm:clamp(Number(stored?.bpm??bpm)||120,40,240),snap:String(stored?.snap??0),
       clean:stored?.clean??0,volume:stored?.volume??100,effect:stored?.effect||'',
       effectAmount:stored?.effectAmount??70,
+      speed:clamp(Number(stored?.speed)||1,.5,1.75),
       lanes:Array.isArray(stored?.lanes)?structuredClone(stored.lanes):[]};
+    const beat=60/value.bpm;for(const lane of value.lanes)lane.notes=(lane.notes||[]).flatMap(note=>{const count=Math.min(5000,note.count||1);return Array.from({length:count},(_,i)=>({...note,id:i?id():note.id,at:note.at+i*Math.max(.125,note.each||1)*beat,count:1}));});
     return value;
   }
 
@@ -112,7 +135,7 @@
       }
       const note={id:id(),at,length:drums.has(instrument)?.16:.36,pitch,velocity:73,each,autoPattern:true,
         count:Math.min(5000,Math.max(1,Math.ceil((to-at)/(each*beat))))};
-      lane.notes.push(note);added.push({lane,note});
+      for(let i=0;i<note.count;i++){const hit={...note,id:id(),at:at+i*each*beat,count:1,each:1,length:drums.has(instrument)?(instrument==='kick'?.55:instrument==='hat'?.18:.45):.65};lane.notes.push(hit);added.push({lane,note:hit});}
     }
     return added;
   }
@@ -167,8 +190,9 @@
       }
     }
   }
-  const noteLevel=(lane,note)=>lane.volume/100*note.velocity/100*.7;
+  const noteLevel=(lane,note)=>(lane.muted?0:lane.volume/100)*note.velocity/100*.7;
   async function render(buffer,settings,{start=settings.start,end=settings.end}={}){
+    if(settings.lanes.length)await loadSamples();
     const from=clamp(start,0,buffer.duration),length=clamp(end-from,.001,buffer.duration-from);
     const ctx=offline(Math.round(length*rate),settings.effect==='room'||settings.lanes.length?2:Math.min(2,buffer.numberOfChannels));
     const input=ctx.createBufferSource(),mix=mixGraph(ctx,input);
@@ -233,13 +257,13 @@
     dialog.className='song-editor';dialog.setAttribute('aria-labelledby','songEditTitle');
     dialog.innerHTML=`<header><div><h2 id="songEditTitle">Editar canción</h2><p data-song-status role="status"></p></div>
       <label class="song-title-field"><span>Nombre</span><input data-name maxlength="100"></label>
-      <button data-close aria-label="Cerrar edición">×</button></header>
+      <p class="song-style-badge" data-style-badge></p><button data-marketing>Marketing y reels</button><button data-close aria-label="Cerrar edición">×</button></header>
       <div class="song-editor-layout"><div class="song-main">
         <section class="song-arrange" aria-label="Recorte de audio e instrumentos">
           <div class="song-transport-row">
           <div class="song-toolbar song-transport"><button class="primary" data-play>▶ Escuchar fragmento</button><output data-clock aria-live="off"></output>
             <label class="song-repeat"><input data-loop type="checkbox"> Repetir fragmento</label>
-            <label>Zoom<select data-zoom><option value="1">Completo</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
+            <label class="song-speed-control">Velocidad de escucha / reel<select data-speed><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1">1× · Normal</option><option value="1.1">1,1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option></select></label><label>Zoom<select data-zoom><option value="1">Completo</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option><option value="16">16×</option><option value="32">32×</option></select></label>
             <label data-pan-label hidden>Desplazar<input data-pan type="range" min="0" step=".01" value="0"></label></div>
           <div class="song-cut-controls">
             <div><label>Desde (segundos)<input data-start type="number" min="0" step=".01"></label><button data-set-start>Inicio aquí</button></div>
@@ -247,17 +271,17 @@
             <button data-full>Restablecer recorte</button><label class="song-save-selection"><input data-save-selection type="checkbox"> Guardar sólo el fragmento I–F</label></div></div>
           <div class="song-toolbar" aria-label="Agregar instrumentos">
             <label>Instrumento<select data-instruments></select></label><button data-add>＋ Agregar</button>
-            <button data-rhythm>＋ Acompañamiento</button>
-            <label>Pulsos por minuto (BPM)<input type="number" data-bpm min="40" max="240" step="1" aria-describedby="songBeatHelp"></label>
-            <label>Colocar sonidos<select data-snap aria-describedby="songBeatHelp"><option value="0">Libre</option><option value="1">Cada pulso</option>
+            <button data-rhythm>Agregar batería básica</button><button data-live-record aria-pressed="false">Grabar mis golpes</button>
+            <label>Ritmo · golpes por minuto<input type="number" data-bpm min="40" max="240" step="1" aria-describedby="songBeatHelp"></label>
+            <label>Alinear mis clics<select data-snap aria-describedby="songBeatHelp"><option value="0">Exactamente donde toco</option><option value="1">Al golpe más cercano</option>
               <option value="0.5">Cada medio pulso</option><option value=".25">Cada cuarto de pulso</option></select></label>
           </div>
           <details class="song-instructions">
             <summary>Cómo colocar sonidos y cortar el audio</summary>
             <ul>
               <li>Arrastrá <strong>I</strong> y <strong>F</strong> para elegir el fragmento. Hacé clic en la onda para ubicar la línea amarilla.</li>
-              <li><strong>＋ Agregar</strong> deja una pista con un ritmo inicial debajo de la onda. Hacé clic en la fila o en <strong>Tocar ahora</strong> para sumar golpes. Arrastrá un golpe o ajustá sus repeticiones.</li>
-              <li><strong>＋ Acompañamiento</strong> coloca varias pistas del estilo. Si el cursor está al final, arranca al inicio del recorte.</li>
+              <li><strong>Agregar</strong> coloca el instrumento debajo de la onda. Cada golpe se ve en su segundo. Las ocho casillas de cada compás encienden o apagan golpes. <strong>Tocar ahora</strong> suma uno mientras escuchás.</li>
+              <li><strong>Agregar batería básica</strong> coloca bombo, redoblante y hi-hat. Podés cambiar sus golpes y volumen por separado. <strong>Grabar mis golpes</strong> permite tocar con la barra espaciadora.</li>
               <li id="songBeatHelp"><strong>120 pulsos por minuto</strong> son dos por segundo. Los pulsos guían la cuadrícula y las repeticiones. Con <strong>Libre</strong>, el sonido queda donde hacés clic.</li>
             </ul>
           </details>
@@ -273,7 +297,7 @@
             <div data-lanes class="song-lanes" aria-label="Pistas de instrumentos"></div>
           </div>
           <nav class="song-lane-pages" data-lane-pages hidden aria-label="Ver otras pistas"><button data-lanes-back>← Anteriores</button><output data-lanes-position></output><button data-lanes-next>Siguientes →</button></nav>
-          <fieldset data-note hidden><legend>Nota seleccionada</legend><div class="song-note-fields">
+          <div data-step-editor class="song-step-editor"></div><fieldset data-note hidden><legend>Nota seleccionada</legend><div class="song-note-fields">
             <label>En (s)<input data-at type="number" min="0" step=".01"></label><label>Duración (s)<input data-length type="number" min=".03" max="10" step=".01"></label>
             <label data-pitch-label>Nota<select data-pitch></select></label><label>Intensidad <input data-velocity type="range" min="1" max="100"></label>
             <label>Repeticiones<input data-count type="number" min="1" max="5000" step="1"></label><label>Cada cuántos pulsos<input data-each type="number" min=".125" max="32" step=".125"></label>
@@ -304,7 +328,7 @@
             <p class="song-backing-help">Batería y guitarra grabadas acompañan tu voz limpia. Los instrumentos se colocan sobre el pulso de tu grabación.</p>
             <details class="song-backing-adjust"><summary>Ajustar el ritmo o la tonalidad</summary>
               <div class="song-tempo-row"><label>Pulsos por minuto<input data-backing-bpm type="number" min="45" max="200" placeholder="Automático"></label><button data-tap-tempo type="button">Marcar el pulso</button>
-              <label>Tonalidad<select data-backing-key><option value="">Automática</option></select></label></div>
+              <label>Primer golpe (s)<input data-first-beat type="number" min="0" step=".01" placeholder="Automático"></label><button data-set-downbeat>Aquí empieza un compás</button><label>Tonalidad<select data-backing-key><option value="">Automática</option></select></label></div>
               <p class="song-backing-help">Si la batería queda fuera de tiempo, escuchá tu voz y tocá Marcar el pulso cuatro veces siguiendo la canción. Volvé a crear el acompañamiento; tu voz se conserva.</p>
             </details>
             <p class="song-backing-help"><a href="instrumentos-creditos.txt" target="_blank" rel="noopener">Instrumentos y créditos</a></p>
@@ -317,15 +341,15 @@
       <div class="song-sidebar">
         <aside class="song-reel" data-reel hidden><h3>Vista previa del reel</h3><canvas data-frame aria-label="Vista previa del reel"></canvas>
           <p data-frame-time></p><p data-reel-ended role="status" hidden>Fin del reel · El audio sigue.</p></aside>
-        <div class="song-side-tabs" role="tablist" aria-label="Opciones de edición"><button role="tab" data-editor-tab="voice" aria-selected="true">Voz y estilo</button><button role="tab" data-editor-tab="lyrics" aria-selected="false">Letra</button><button role="tab" data-editor-tab="notes" aria-selected="false">Instrumentos</button><button role="tab" data-editor-tab="help" aria-selected="false">Cómo usarlo</button></div>
-        <div data-editor-panel="voice"></div><div data-editor-panel="lyrics" hidden></div><div data-editor-panel="help" hidden></div><div data-editor-panel="notes" hidden></div>
+        <div class="song-side-tabs" role="tablist" aria-label="Opciones de edición"><button role="tab" data-editor-tab="voice" aria-selected="true">Limpiar audio</button><button role="tab" data-editor-tab="backing" aria-selected="false">Acompañamiento</button><button role="tab" data-editor-tab="lyrics" aria-selected="false">Letra</button><button role="tab" data-editor-tab="notes" aria-selected="false">Instrumentos</button><button role="tab" data-editor-tab="help" aria-selected="false">Cómo usarlo</button></div>
+        <div data-editor-panel="voice"></div><div data-editor-panel="backing" hidden></div><div data-editor-panel="lyrics" hidden></div><div data-editor-panel="help" hidden></div><div data-editor-panel="notes" hidden></div>
         <details data-lyric-box><summary>Letra y estilo <small data-review-label hidden>Revisar</small></summary>
           <label>Letra adjunta<textarea data-lyric rows="3" maxlength="3000" placeholder="Pegá la letra que querés guardar con este audio"></textarea></label>
           <div class="song-toolbar"><button data-extract-lyric>Extraer letra</button><button data-save-lyric>Guardar letra adjunta</button><button data-check-lyric hidden>Revisar lo cantado</button>
             <button data-diagnostic>Descargar diagnóstico</button>
             <button data-unlink-lyric hidden>Pasar a Instrumental</button></div>
           <div class="song-toolbar" data-style-controls hidden><label>Género en la galería<select data-gallery-style></select></label>
-            <button data-save-style>Guardar género</button></div>
+            <button data-save-style>Guardar género</button></div><div class="song-toolbar"><button data-variant>Generar con otro estilo</button><button data-add-lyrics>Agregar letra a este ritmo</button></div>
           <p data-lyric-check role="status" hidden></p></details>
       </div></div>
       <footer><button data-delete class="song-delete">Descartar canción</button><div class="song-toolbar">
@@ -335,8 +359,9 @@
     const wave=find('wave'),surface=wave.querySelector('canvas'),player=new Audio();
     const fields={start:find('start'),end:find('end')};
     let url=URL.createObjectURL(blob);
-    player.src=url;player.preload='auto';player.playbackRate=reel?.rate||1;player.preservesPitch=true;
+    player.src=url;player.preload='auto';settings.speed=reel?.rate||track.playbackRate||track.request?.playbackRate||settings.speed;player.playbackRate=settings.speed;player.preservesPitch=true;
     let reelElapsed=0,reelFrameTime,head=settings.start,left=0,zoom=1,activeNote=null,tick=0,playing=false;
+    let liveRecording=false;
     let locked=false,mixSerial=0,rendered=null,dirty=!!options.working,lanePage=0;
     const sources=new Map([['original',{blob:originalBlob,label:'Audio original'}]]);
     const cleanTrack=!!track.request?.voiceOnly&&!track.request?.recordedVoice;
@@ -358,6 +383,13 @@
     const contentChanged=()=>blob!==savedBlob||audioSignature()!==savedSignature;
     hasSaved=!!(track.saved||track.saved20||track.request?.saved);
     find('name').value=originalName;
+    find('style-badge').textContent=options.genres?.[track.request?.galleryStyle||options.style]?.[0]?'Estilo · '+options.genres[track.request?.galleryStyle||options.style][0]:track.uploadKind||track.request?.voiceOnly?'Audio subido · '+(track.request?.voiceOnly?'Versión limpia':'Original'):'Sin estilo elegido';
+    const speed=find('speed');if(![...speed.options].some(option=>Number(option.value)===settings.speed))speed.add(new Option(settings.speed+'×',settings.speed));speed.value=String(settings.speed);
+    speed.onchange=()=>{settings.speed=Number(speed.value);player.playbackRate=settings.speed;clearSchedule(true);syncSaveButtons();showReel();};
+    find('marketing').hidden=!options.onMarketing;find('marketing').onclick=()=>{dialog.close();options.onMarketing?.();};
+    find('variant').hidden=!options.onVariant;find('add-lyrics').hidden=!options.onVariant||!!lyrics.trim();
+    find('variant').onclick=()=>{dialog.close();options.onVariant?.(track,false);};
+    find('add-lyrics').onclick=()=>{dialog.close();options.onVariant?.(track,true);};
     find('lyric').value=lyrics;
     find('lyric-box').hidden=!options.onLyrics&&!lyrics;
     find('save-lyric').hidden=!options.onLyrics;
@@ -373,7 +405,11 @@
     dialog.querySelector('.song-main').append(lower);
     dialog.querySelector('[data-editor-panel=voice]').append(find('voice-box'));
     dialog.querySelector('[data-editor-panel=lyrics]').append(find('lyric-box'));
-    dialog.querySelector('[data-editor-panel=notes]').append(dialog.querySelector('[aria-label="Agregar instrumentos"]'),find('note'));
+    dialog.querySelector('[data-editor-panel=backing]').append(find('voice-result'));
+    find('voice-box').after(dialog.querySelector('.song-comparison'));
+    const prerequisites=document.createElement('p');prerequisites.dataset.backingPrerequisite='';prerequisites.textContent='Primero prepará la versión limpia en Limpiar audio. Después podés agregar batería y guitarra.';dialog.querySelector('[data-editor-panel=backing]').prepend(prerequisites);
+    dialog.querySelector('[data-editor-panel=notes]').append(dialog.querySelector('[aria-label="Agregar instrumentos"]'),find('step-editor'));
+    const advancedNote=document.createElement('details');advancedNote.className='song-note-advanced';const advancedTitle=document.createElement('summary');advancedTitle.textContent='Duración, nota y repeticiones del golpe';advancedNote.append(advancedTitle,find('note'));dialog.querySelector('[data-editor-panel=notes]').append(advancedNote);
     const instructions=dialog.querySelector('.song-instructions');
     instructions.open=true;find('lyric-box').open=true;
     dialog.querySelector('[data-editor-panel=help]').append(instructions);
@@ -381,6 +417,10 @@
       const button=dialog.querySelector('[data-editor-tab='+id+']');
       for(const tab of dialog.querySelectorAll('[data-editor-tab]'))tab.setAttribute('aria-selected',String(tab===button));
       for(const panel of dialog.querySelectorAll('[data-editor-panel]'))panel.hidden=panel.dataset.editorPanel!==id;
+      find('lanes').hidden=id!=='notes';find('lane-pages').hidden=id!=='notes'||settings.lanes.length<2;
+      if(id==='notes')loadSamples().then(()=>renderLanes()).catch(error=>show(error.message));
+      if(id==='backing')find('voice-result').hidden=!preparedVoice;
+      if(id==='notes')renderSteps();
     }
     for(const button of dialog.querySelectorAll('[data-editor-tab]'))button.onclick=()=>chooseEditorPanel(button.dataset.editorTab);
     find('voice-launcher').href=options.launcher||'';
@@ -419,7 +459,7 @@
     function show(message){find('song-status').textContent=message;}
     function name(){return find('name').value.trim()||originalName;}
     function syncSaveButtons(){
-      const changed=!hasSaved||name()!==savedName||find('lyric').value!==lyrics||contentChanged();
+      const changed=!hasSaved||name()!==savedName||find('lyric').value!==lyrics||contentChanged()||settings.speed!==(track.playbackRate||track.request?.playbackRate||1);
       find('original').disabled=!changed;
       find('original').textContent=changed?'Guardar cambios':'Cambios guardados';
     }
@@ -469,7 +509,8 @@
         mark.hidden=pos<0||pos>100;
         mark.style.left=clamp(pos,0,100)+'%';
       }
-      find('clock').value='Audio '+timeText(head)+' · '+timeText(settings.end-settings.start)+' seleccionados';
+      find('clock').value=timeText(head)+' / '+timeText(duration)+' · Fragmento '+timeText(settings.start)+' a '+timeText(settings.end);
+      if(liveRecording)find('live-record').textContent='● Grabando golpes';
     }
     function paint(){
       const width=Math.max(1,Math.round(wave.clientWidth*devicePixelRatio)),height=Math.max(1,Math.round(wave.clientHeight*devicePixelRatio));
@@ -483,6 +524,7 @@
         const amp=Math.max(1,Math.sqrt(peak)*height*.47);
         ctx.fillRect(x,height/2-amp,1,amp*2);
       }
+      ctx.strokeStyle='#ffe29b88';ctx.lineWidth=1;for(const beat of wave._beatTimes||[]){const p=(beat-left)/span()*width;if(p<0||p>width)continue;ctx.beginPath();ctx.moveTo(p,0);ctx.lineTo(p,height);ctx.stroke();}
     }
     function bound(key,value){
       if(!Number.isFinite(value))return;
@@ -542,7 +584,7 @@
         Math.min(.7,note.length),note.pitch,noteLevel(lane,note),previewNoise);
     }
     function addNote(lane,seconds,live=false){
-      const note={id:id(),at:quantize(seconds),length:drums.has(lane.instrument)?.16:.38,pitch:lane.instrument==='bass'?36:60,velocity:80,each:1,count:1};
+      const note={id:id(),at:quantize(seconds),length:drums.has(lane.instrument)?(lane.instrument==='kick'?.55:lane.instrument==='hat'?.18:.45):.65,pitch:lane.instrument==='bass'?36:lane.instrument==='electric'?57:60,velocity:80,each:1,count:1};
       lane.notes.push(note);activeNote={lane,note};
       if(live||playing&&Math.abs(note.at-player.currentTime)<.10)playedLive.set(note.id,note.at);
       change();chooseEditorPanel('notes');audition(lane,note);
@@ -550,7 +592,7 @@
     function renderLanes(){
       const host=find('lanes');host.replaceChildren();
       const timeline=find('lanes').parentElement;
-      const pageSize=Math.max(1,Math.min(4,1+Math.floor((window.innerHeight-720)/54)));
+      const pageSize=Math.max(1,Math.min(3,1+Math.floor((window.innerHeight-940)/90)));
       const pages=Math.max(1,Math.ceil(settings.lanes.length/pageSize));
       lanePage=clamp(lanePage,0,pages-1);
       find('lane-pages').hidden=pages<2;
@@ -566,17 +608,18 @@
           lane.volume=Number(volume.value);mixSerial++;rendered=null;dirty=true;
           if(playing)clearSchedule();
         };
+        const mute=document.createElement('button');mute.textContent=lane.muted?'Activar':'Silenciar';mute.setAttribute('aria-pressed',String(!!lane.muted));mute.onclick=()=>{lane.muted=!lane.muted;change();};
         const remove=document.createElement('button');remove.textContent='×';remove.setAttribute('aria-label','Quitar pista de '+label.textContent);
         remove.onclick=()=>{settings.lanes=settings.lanes.filter(row=>row!==lane);if(activeNote?.lane===lane)activeNote=null;change();};
         const insert=document.createElement('button');
         insert.textContent='Tocar ahora';insert.setAttribute('aria-label','Tocar '+label.textContent+' ahora');
         insert.onclick=()=>addNote(lane,playing?player.currentTime:head,playing);
-        title.append(label,volume,insert,remove);
+        title.append(label,volume,insert,mute,remove);
         const visual=document.createElement('div');visual.className='song-timeline-visual';
         const line=document.createElement('div');line.className='song-lane-grid';line.title='Tocá para colocar una nota. Arrastrá una nota para moverla.';
         const beat=60/settings.bpm,step=beat*(span()/beat>64?4:1);
         line.style.backgroundSize=(step/span()*100)+'% 100%';line.style.backgroundPosition=(-left/step*(step/span())*100)+'% 0';
-        line.onclick=event=>{if(event.target===line)addNote(lane,point(event,line));};
+        line.onclick=event=>{if(event.target===line){activeNote=null;addNote(lane,point(event,line));}};
         const headLine=document.createElement('span');headLine.className='song-lane-head';line.append(headLine);
         for(const note of lane.notes){
           const repeat=beat*note.each,first=Math.max(0,Math.floor((left-note.at)/repeat));
@@ -617,7 +660,7 @@
       }
       drawHead();
     }
-    function refresh(){timeline();noteEditor();renderLanes();
+    function refresh(){timeline();noteEditor();renderLanes();if(find('step-editor'))renderSteps();
       find('clean-range').hidden=!find('clean-selection').checked;
       find('clean-range').textContent='Selección · '+timeText(settings.start)+' — '+timeText(settings.end);
     }
@@ -736,14 +779,33 @@
     for(const button of find('effects').children)button.onclick=()=>{
       settings.effect=button.dataset.effect;refreshEffectButtons();change();
     };
+    let stepBar=0;
+    function focusStepBar(){const bar=4*60/settings.bpm;head=clamp(settings.start+stepBar*bar,0,duration);zoom=Math.max(1,duration/Math.min(bar*2,duration));left=clamp(head,0,duration-duration/zoom);const select=find('zoom');let option=select.querySelector('[data-bar-zoom]');if(!option){option=new Option('2 compases',zoom);option.dataset.barZoom='';select.add(option);}option.value=String(zoom);select.value=String(zoom);find('pan-label').hidden=zoom===1;find('pan').max=duration-span();find('pan').value=left;refresh();}
+    function renderSteps(){
+      const host=find('step-editor');host.replaceChildren();
+      const lane=activeNote?.lane||settings.lanes[0];if(!lane){host.textContent='Elegí un instrumento y tocá Agregar. Su ritmo aparecerá debajo de la onda.';return;}
+      const beat=60/settings.bpm,barLength=4*beat,total=Math.max(1,Math.ceil((settings.end-settings.start)/barLength));stepBar=clamp(stepBar,0,total-1);
+      const heading=document.createElement('strong');heading.textContent=instruments[lane.instrument]+' · Compás '+(stepBar+1)+' de '+total;
+      const before=document.createElement('button'),after=document.createElement('button');before.textContent='Anterior';after.textContent='Siguiente';before.disabled=stepBar===0;after.disabled=stepBar===total-1;before.onclick=()=>{stepBar--;focusStepBar();};after.onclick=()=>{stepBar++;focusStepBar();};
+      const grid=document.createElement('div');grid.className='song-steps';grid.setAttribute('aria-label','Golpes del compás');
+      const start=settings.start+stepBar*barLength;
+      for(let i=0;i<8;i++){const at=start+i*beat/2,button=document.createElement('button');button.type='button';button.textContent=i%2?'y':String(i/2+1);button.disabled=at>=settings.end;
+        const matches=()=>lane.notes.filter(note=>Math.abs(note.at-at)<beat*.20);
+        button.setAttribute('aria-pressed',String(matches().length>0));button.title='Segundo '+at.toFixed(2);button.setAttribute('aria-label',instruments[lane.instrument]+' en '+at.toFixed(2)+' segundos');
+        button.onclick=()=>{const found=matches();if(found.length){lane.notes=lane.notes.filter(note=>!found.includes(note));activeNote=null;change();}else addNote(lane,at);};grid.append(button);}
+      const repeat=document.createElement('button');repeat.textContent='Repetir este compás hasta F';repeat.onclick=()=>{const notes=lane.notes.filter(note=>note.at>=start-.001&&note.at<start+barLength-.001).map(note=>({...note,at:note.at-start}));lane.notes=lane.notes.filter(note=>note.at<start);for(let base=start;base<settings.end;base+=barLength)for(const note of notes)if(base+note.at<settings.end)lane.notes.push({...note,id:id(),at:base+note.at,count:1});change();};
+      const help=document.createElement('p');help.textContent='Cada casilla enciende o apaga un golpe. 1, 2, 3 y 4 son los tiempos; «y» va entre ellos. Tocar ahora suma un golpe donde está la línea de reproducción.';
+      host.append(heading,before,after,grid,repeat,help);
+    }
     function addPattern(instrument){
       const cursor=clamp(playing?player.currentTime:head,settings.start,settings.end);
       const from=cursor>=settings.end-Math.min(.25,(settings.end-settings.start)/2)?settings.start:cursor;
-      const added=seedRhythm(settings,find('arrange-style').value||options.style,from,settings.end,instrument);
+      const bar=4*60/settings.bpm,aligned=settings.start+Math.floor((from-settings.start)/bar)*bar;
+      const added=seedRhythm(settings,find('arrange-style').value||options.style,aligned,settings.end,instrument);
       if(!added.length){show('Ya hay 20 pistas.');return;}
       activeNote=added[0];
       if(instrument)settings.lanes=[activeNote.lane,...settings.lanes.filter(lane=>lane!==activeNote.lane)];
-      lanePage=0;
+      lanePage=0;stepBar=Math.max(0,Math.floor((aligned-settings.start)/bar));
       dialog.querySelector('[data-editor-tab=notes]').hidden=false;
       chooseEditorPanel('notes');
       if(!playing)setHead(from);
@@ -751,11 +813,13 @@
       const timeline=find('lanes').parentElement;
       if(instrument)timeline.scrollTop=0;
       else dialog.querySelector('[data-lane-id="'+activeNote.lane.id+'"]')?.scrollIntoView({block:'nearest'});
-      show(instrument?instruments[instrument]+' · Ritmo colocado desde '+timeText(from)+'.':
+      focusStepBar();
+      show(instrument?instruments[instrument]+' agregado. Ya podés verlo debajo del audio; usá las casillas para cambiar sus golpes.':
         'Acompañamiento colocado desde '+timeText(from)+'. Tocá Escuchar para probarlo.');
     }
-    find('add').onclick=()=>addPattern(find('instruments').value);
-    find('rhythm').onclick=()=>addPattern();
+    find('add').onclick=async()=>{try{await loadSamples();addPattern(find('instruments').value);}catch(error){show(error.message);}};
+    find('rhythm').onclick=async()=>{try{await loadSamples();for(const instrument of ['kick','snare','hat'])addPattern(instrument);}catch(error){show(error.message);}};
+    find('live-record').onclick=async()=>{await loadSamples();liveRecording=!liveRecording;find('live-record').setAttribute('aria-pressed',String(liveRecording));find('live-record').textContent=liveRecording?'● Grabando golpes':'Grabar mis golpes';if(liveRecording&&!playing)await play();};
     find('lanes-back').onclick=()=>{lanePage--;renderLanes();};
     find('lanes-next').onclick=()=>{lanePage++;renderLanes();};
     for(const [key,min,max] of [['at',0,duration],['length',.03,10],['pitch',24,84],['velocity',1,100],['count',1,5000],['each',.125,32]]){
@@ -782,7 +846,8 @@
       const entryRequest=sources.get(selectedSource)?.request||track.request;
       const request={...entryRequest,voiceOnly:selectedSource==='clean'&&!settings.lanes.length,
         recordedVoice:selectedSource==='result'&&!!entryRequest?.recordedVoice};
-      const saved=await options.onSaveChanges({name:name(),blob:changed?output:null,lyrics:find('lyric').value,request});
+      const saved=await options.onSaveChanges({name:name(),blob:changed?output:null,lyrics:find('lyric').value,request,playbackRate:settings.speed});
+      track.playbackRate=settings.speed;
       if(changed){
         const sourceId=request.voiceOnly?'clean':'result';
         await useSource({blob:saved.blob||output,label:request.voiceOnly?'Versión limpia':'Versión editada',request:saved.request||request},sourceId);
@@ -794,7 +859,7 @@
       savedBlob=blob;savedName=name();lyrics=find('lyric').value;hasSaved=true;
       savedSignature=audioSignature();dirty=false;await options.onClearDraft?.();syncSaveButtons();
       show('Cambios guardados en esta misma canción.');
-      return {blob,trim:{start:settings.start,end:settings.end},name:name()};
+      return {blob,trim:{start:settings.start,end:settings.end},name:name(),playbackRate:settings.speed};
     }
     find('original').onclick=()=>doAction('Guardando los cambios…',saveCurrent);
     find('save').onclick=()=>doAction('Preparando la versión…',async()=>{
@@ -853,6 +918,8 @@
       {blob:options.working.blob,duration,bpm:settings.bpm}:null);
     let voiceBusy=false,voiceGenerating=false,voiceMessage='',latestResult=null;
     function updateSourceChoices(){
+      const current=sources.get(selectedSource),style=current?.request?.galleryStyle||current?.request?.style||(!track.uploadKind&&!track.request?.recordedVoice?(track.request?.galleryStyle||options.style):'');
+      find('style-badge').textContent=options.genres?.[style]?.[0]?'Estilo · '+options.genres[style][0]:selectedSource==='clean'?'Versión limpia':selectedSource==='original'?'Audio original':'Versión editada';
       const host=find('source-buttons');host.replaceChildren();
       for(const id of ['original','clean','result']){
         const entry=sources.get(id);if(!entry)continue;
@@ -900,6 +967,7 @@
     find('arrange-style').onchange=syncVoice;
     const backingNoteNames=['Do','Do#','Re','Mib','Mi','Fa','Fa#','Sol','Lab','La','Sib','Si'];
     for(let mode=0;mode<2;mode++)for(let tonic=0;tonic<12;tonic++)find('backing-key').add(new Option(backingNoteNames[tonic]+(mode?' menor':' mayor'),String(mode*12+tonic)));
+    find('set-downbeat').onclick=()=>{find('first-beat').value=(playing?player.currentTime:head).toFixed(2);};
     const taps=[];
     find('tap-tempo').onclick=()=>{const now=performance.now();if(taps.length&&now-taps[taps.length-1]>2000)taps.length=0;taps.push(now);if(taps.length>8)taps.shift();if(taps.length>=3){const bpm=Math.round(60000*(taps.length-1)/(taps[taps.length-1]-taps[0]));if(bpm>=45&&bpm<=200)find('backing-bpm').value=bpm;}find('tap-tempo').textContent=taps.length<4?'Marcar el pulso · '+taps.length+'/4':'Pulso marcado';};
     let reviewing=false;
@@ -908,7 +976,8 @@
       find('clean-settings').hidden=!showSettings;
       find('update-clean').hidden=!preparedVoice||!showSettings;
       find('voice-result').hidden=!preparedVoice;
-      find('generate-settings').hidden=showSettings;
+      find('generate-settings').hidden=false;
+      find('backing-prerequisite').hidden=!!preparedVoice;
       find('prepare-voice').textContent=preparedVoice?(showSettings?'Cerrar revisión':'Revisar limpieza'):'Limpiar audio';
     }
     async function cleanAudio(){
@@ -958,6 +1027,8 @@
         await useSource({blob:output,label:'Resultado · '+style,request:track.request},'result');
         find('load-result').hidden=true;
         const detail=track.request?.backingDetails;
+        if(detail?.bpm){settings.bpm=detail.bpm;find('bpm').value=settings.bpm;}
+        if(detail?.beatTimes){wave.dataset.beatCount=String(detail.beatTimes.length);wave._beatTimes=detail.beatTimes;paint();}
         voiceMessage=detail?detail.instruments.join(' + ')+' · '+detail.bpm+' pulsos/min · '+detail.key+'. '+(detail.estimated?'Pulso estimado: podés ajustarlo en Ajustar el ritmo.':'Podés comparar con la voz limpia.'):'Resultado listo en la onda. Comparalo con Original y Versión limpia usando los botones.';
         show('Resultado de prueba. Guardar cambios actualiza esta canción; Más → Guardar copia conserva otra ficha.');
       }catch(error){
@@ -971,14 +1042,15 @@
       stop();voiceGenerating=true;voiceMessage='Enviando tu voz limpia al iniciador…';syncVoice();
       try{
         await options.onArrangeVoice({...preparedVoice,lyrics:find('lyric').value,style:find('arrange-style').value,
-          bpm:find('backing-bpm').value?Number(find('backing-bpm').value):null,key:find('backing-key').value!==''?Number(find('backing-key').value):null,drums:Number(find('backing-drums').value),guitar:Number(find('backing-guitar').value),name:name().slice(0,78)+' · con acompañamiento',
+          firstBeat:find('first-beat').value!==''?Number(find('first-beat').value):null,bpm:find('backing-bpm').value?Number(find('backing-bpm').value):null,key:find('backing-key').value!==''?Number(find('backing-key').value):null,drums:Number(find('backing-drums').value),guitar:Number(find('backing-guitar').value),name:name().slice(0,78)+' · con acompañamiento',
           report(message,state){
             voiceMessage=message;voiceGenerating=state==='working';syncVoice();
           },
           complete:receiveArrangement});
       }catch(error){voiceGenerating=false;voiceMessage=error.message;syncVoice();}
     };
-    showCleanSettings(!preparedVoice);updateSourceChoices();syncVoice();
+    showCleanSettings(!preparedVoice);updateSourceChoices();syncVoice();chooseEditorPanel('voice');
+    dialog.addEventListener('keydown',event=>{if(liveRecording&&playing&&event.code==='Space'&&!/INPUT|TEXTAREA|SELECT/.test(event.target.tagName)){event.preventDefault();const lane=activeNote?.lane||settings.lanes[0];if(lane)addNote(lane,player.currentTime,true);}});
     find('close').onclick=()=>{if(!locked&&!voiceBusy)dialog.close();};
     dialog.oncancel=event=>{if(locked||voiceBusy)event.preventDefault();};
     dialog.addEventListener('keydown',event=>event.stopPropagation());
