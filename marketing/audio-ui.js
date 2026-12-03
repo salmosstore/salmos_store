@@ -25,6 +25,14 @@
     return {dialog,head,body,footer,status,show:()=>{document.body.append(dialog);dialog.showModal();},close:()=>dialog.close(),message:text=>{status.textContent=text;}};
   }
   const decode=async blob=>{const context=new OfflineAudioContext(2,1,44100);return context.decodeAudioData(await blob.arrayBuffer());};
+  function previewWav(buffer){
+    const channels=Math.min(2,buffer.numberOfChannels),length=buffer.length,bytes=new ArrayBuffer(44+length*channels*2),v=new DataView(bytes);
+    const text=(at,value)=>{for(let i=0;i<value.length;i++)v.setUint8(at+i,value.charCodeAt(i));};
+    text(0,'RIFF');v.setUint32(4,bytes.byteLength-8,true);text(8,'WAVE');text(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,channels,true);v.setUint32(24,buffer.sampleRate,true);v.setUint32(28,buffer.sampleRate*channels*2,true);v.setUint16(32,channels*2,true);v.setUint16(34,16,true);text(36,'data');v.setUint32(40,length*channels*2,true);
+    const data=Array.from({length:channels},(_,channel)=>buffer.getChannelData(channel));let at=44;
+    for(let i=0;i<length;i++)for(let channel=0;channel<channels;channel++){const n=clamp(data[channel][i],-1,1);v.setInt16(at,Math.round(n*(n<0?32768:32767)),true);at+=2;}
+    return new Blob([bytes],{type:'audio/wav'});
+  }
   function paintWave(canvas,buffer,{from=0,to=buffer.duration,color='#f1aacb'}={}){
     const rect=canvas.getBoundingClientRect(),width=Math.max(20,Math.round((rect.width||600)*devicePixelRatio)),height=Math.max(12,Math.round((rect.height||60)*devicePixelRatio));
     canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d'),values=buffer.getChannelData(0);ctx.fillStyle=color;
@@ -34,29 +42,30 @@
   const clipEnd=(layer,clip)=>clip.start+(clip.out-clip.in)/((layer.rate||1)*(clip.rate||1));
   class Player{
     constructor(getProject,assets,onTime=()=>{},onError=()=>{}){this.getProject=getProject;this.assets=assets;this.onTime=onTime;this.onError=onError;this.head=0;this.playing=false;this.entries=new Map();this.urls=new Map();}
-    async play({from=this.head,to=this.getProject().duration,onlyVoice=false}={}){
+    async play({from=this.head,to=this.getProject().duration,onlyVoice=false,layerId=null}={}){
       this.beforePlay?.();
-      this.stop();this.head=from>=to?0:from;this.until=to;this.onlyVoice=onlyVoice;
+      this.stop();this.head=from>=to?0:from;this.until=to;this.onlyVoice=onlyVoice;this.layerId=layerId;
+      for(const layer of this.getProject().layers){if(this.urls.has(layer.sourceId)||onlyVoice&&layer.kind!=='voice'||layerId&&layer.id!==layerId)continue;const asset=this.assets.get(layer.sourceId);if(asset)this.urls.set(layer.sourceId,URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob));}
       this.ctx??=new AudioContext();await this.ctx.resume();this.clock=this.ctx.currentTime;this.start=this.head;this.playing=true;this.tick();
     }
-    seek(value){const resume=this.playing,onlyVoice=this.onlyVoice;this.stop();this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);if(resume)void this.play({from:this.head,onlyVoice});}
+    seek(value){const resume=this.playing,onlyVoice=this.onlyVoice,layerId=this.layerId,to=this.until;this.stop();this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);if(resume)void this.play({from:this.head,onlyVoice,layerId,to});}
     stop(){this.playing=false;cancelAnimationFrame(this.frame);for(const entry of this.entries.values()){entry.audio.pause();entry.gain.gain.value=0;}this.onTime(this.head,false);}
     tick(){
       if(!this.playing)return;
       const p=this.getProject(),speed=p.speed||1;this.head=this.start+(this.ctx.currentTime-this.clock)*speed;
       if(this.head>=Math.min(p.duration,this.until)){this.head=Math.min(p.duration,this.until);this.stop();return;}
       const active=new Set();
-      for(const layer of p.layers){if(layer.muted||this.onlyVoice&&layer.kind!=='voice')continue;
+      for(const layer of p.layers){if(layer.muted||this.onlyVoice&&layer.kind!=='voice'||this.layerId&&layer.id!==this.layerId)continue;
         for(const clip of layer.clips){const end=clipEnd(layer,clip);if(clip.muted||this.head<clip.start||this.head>=end)continue;active.add(clip.id);
           let entry=this.entries.get(clip.id);
-          if(!entry){const asset=this.assets.get(layer.sourceId);if(!asset)continue;let url=this.urls.get(layer.sourceId);if(!url){url=URL.createObjectURL(asset.blob);this.urls.set(layer.sourceId,url);}
-            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain};this.entries.set(clip.id,entry);}
+          if(!entry){const asset=this.assets.get(layer.sourceId);if(!asset)continue;let url=this.urls.get(layer.sourceId);if(!url){url=URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob);this.urls.set(layer.sourceId,url);}
+            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain,pending:false};this.entries.set(clip.id,entry);}
           const rate=(layer.rate||1)*(clip.rate||1),position=clip.in+(this.head-clip.start)*rate;
           entry.audio.playbackRate=clamp(rate*speed,.0625,16);entry.audio.preservesPitch=true;
           if(!entry.audio.seeking&&Math.abs(entry.audio.currentTime-position)>.12)try{entry.audio.currentTime=position;}catch{}
           const fade=clamp(Math.min(this.head-clip.start,end-this.head)/.008,0,1);
           entry.gain.gain.setTargetAtTime((p.volume??1)*(layer.volume??1)*(clip.volume??1)*fade,this.ctx.currentTime,.005);
-          if(entry.audio.paused)entry.audio.play().catch(error=>{if(this.playing&&error.name!=='AbortError'){this.stop();this.onError(error.message);}});
+          if(entry.audio.paused&&!entry.pending){entry.pending=true;entry.audio.play().catch(error=>{if(this.playing&&error.name!=='AbortError'){this.stop();this.onError('No se pudo reproducir la capa «'+layer.name+'»: '+error.message);}}).finally(()=>{entry.pending=false;});}
         }
       }
       for(const [id,entry] of this.entries)if(!active.has(id)){entry.audio.pause();entry.gain.gain.value=0;}
@@ -64,13 +73,13 @@
     }
     dispose(){this.stop();for(const entry of this.entries.values()){entry.audio.src='';entry.audio.load();}for(const url of this.urls.values())URL.revokeObjectURL(url);this.entries.clear();this.urls.clear();this.ctx?.close().catch(()=>{});}
   }
-  function transport(player,getProject,{range,onRange=()=>{},onHead=()=>{}}){
+  function transport(player,getProject,{range,onRange=()=>{},onHead=()=>{},showRange=true}){
     const root=node('section','audio-transport'),controls=node('div','audio-transport-controls'),clock=node('output'),seek=node('input');seek.type='range';seek.min=0;seek.step=.01;seek.setAttribute('aria-label','Posición de escucha');
     const play=button('▶ Escuchar',()=>player.playing?player.stop():void player.play()),fragment=button('Escuchar franja I–F',()=>void player.play({from:range.start,to:range.end}));
     seek.oninput=()=>player.seek(Number(seek.value));
-    controls.append(play,fragment,clock);root.append(controls,seek);
+    fragment.hidden=!showRange;controls.append(play,fragment,clock);root.append(controls,seek);
     const fields=node('div','audio-range-fields'),start=stepper('Desde (s)',range.start,{max:600,step:.1,onChange:n=>{range.start=clamp(n,0,Math.max(0,range.end-.02));onRange();sync();}}),end=stepper('Hasta (s)',range.end,{min:.02,max:600,step:.1,onChange:n=>{range.end=clamp(n,range.start+.02,getProject().duration);onRange();sync();}});
-    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();}),markI=button('I · Inicio aquí',()=>{range.start=clamp(player.head,0,Math.max(0,range.end-.02));onRange();sync();}),markF=button('F · Final aquí',()=>{range.end=clamp(player.head,range.start+.02,getProject().duration);onRange();sync();});fields.append(start,markI,end,markF,all);root.append(fields);
+    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();}),markI=button('I · Inicio aquí',()=>{range.start=clamp(player.head,0,Math.max(0,range.end-.02));onRange();sync();}),markF=button('F · Final aquí',()=>{range.end=clamp(player.head,range.start+.02,getProject().duration);onRange();sync();});fields.append(start,markI,end,markF,all);fields.hidden=!showRange;root.append(fields);
     function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing?'Ⅱ Pausar':'▶ Escuchar';start.setValue(range.start);end.setValue(range.end);onHead(head);}
     return {element:root,sync,start,end,range};
   }
@@ -83,5 +92,5 @@
   function confirmChoices(title,message,choices){
     return new Promise(resolve=>{const d=node('dialog','audio-choice-dialog'),h=node('h2','',title),p=node('p','',message),row=node('div','audio-choice-buttons');for(const [value,label]of choices)row.append(button(label,()=>{resolve(value);d.close();}));d.append(h,p,row);d.oncancel=()=>resolve(null);d.onclose=()=>d.remove();document.body.append(d);d.showModal();});
   }
-  window.SalmosAudioUI={clamp,uid,time,node,button,stepper,modal,decode,paintWave,clipEnd,Player,transport,rangeHandles,confirmChoices,genreDescription:id=>descriptions[id]||'Elegí un género para ver cómo será su acompañamiento.'};
+  window.SalmosAudioUI={clamp,uid,time,node,button,stepper,modal,decode,previewWav,paintWave,clipEnd,Player,transport,rangeHandles,confirmChoices,genreDescription:id=>descriptions[id]||'Elegí un género para ver cómo será su acompañamiento.'};
 })();
