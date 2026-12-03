@@ -731,7 +731,7 @@
   }
   async function addPrint(src,name,overlay=false){
     await asset(src)._ready;
-    await addLayerInScope({kind:'print',src,name,overlay,stagePlacement:overlay,reelTiming:overlay,visibleFor:overlay?C.totalDuration(project.scenes):undefined,appearAt:0,placement:{x:.3,y:.25,w:.4,rotation:0},fx:'none',effect:{start:0,length:1.5,soft:.5}});
+    await addLayerInScope({kind:'print',src,name,overlay,stagePlacement:overlay,reelTiming:false,visibleFor:overlay?current().duration:undefined,appearAt:0,placement:{x:.3,y:.25,w:.4,rotation:0},fx:'none',effect:{start:0,length:1.5,soft:.5}});
   }
   function syncComponents(){
     if(!$('#componentList'))return;migrateScene(current());if(selectedComponent&&!selectedLayer())selectedComponent=null;
@@ -1286,10 +1286,11 @@
   }
   function applySceneVisual(edit,targets=sceneVisualTargets()){
     if(targets.project!==project||targets.sceneId!==current().id)return;
-    pause();cancelEffectTrial();resetScopeChoice();
-    const previous=pendingVisual?.sceneId===current().id?pendingVisual.edit:null;
-    pendingVisual={project,sceneId:targets.sceneId,edit:{...previous,...edit,fields:{...previous?.fields,...edit.fields}}};
-    syncSceneScope();draw();
+    pause();cancelEffectTrial();resetScopeChoice();checkpoint();pendingVisual=null;
+    Object.assign(current(),structuredClone(edit.fields));
+    if(edit.production)current().background=current().productionBackground||null;
+    scopeChange={sceneId:current().id,dock:activeDock,fields:structuredClone(edit.fields),label:edit.label,production:!!edit.production};
+    scopeBefore512=null;syncForm();changed(!!edit.reload);
   }
   function setSceneScope(mode,ids=[]){
     sceneScope=mode;
@@ -1315,7 +1316,7 @@
     const configured=activeDock==='effects'&&effectSubtab==='sound'&&!!soundFocus||visual||effects&&effectTrial||activeDock==='add'&&!!selectedLayer()||scopeChange?.sceneId===current().id&&scopeChange.dock===activeDock;
     ok.hidden=!configured;cancel.hidden=!visual&&!(effects&&effectTrial);
     ok.disabled=sceneScope==='selected'&&!scenes.length;
-    ok.textContent=sceneScope==='current'?'✓ Aplicar en actual':`✓ Aplicar en ${scenes.length} escenas`;
+    ok.innerHTML=icon10('check');ok.title='Confirmar cambio';ok.setAttribute('aria-label','Confirmar cambio');
     const note=$('#scopePendingLabel');
     note.textContent=visual?pendingVisual.edit.label+' · Vista previa':effects&&effectTrial?'Efecto · Vista previa':'';
     note.hidden=!note.textContent;
@@ -1349,7 +1350,7 @@
     }
     const note=document.createElement('small'),ok=document.createElement('button'),cancel=document.createElement('button');
     note.id='scopePendingLabel';ok.id='confirmSceneScope';cancel.id='cancelSceneScope';
-    ok.className='primary';ok.textContent='✓ Aplicar';cancel.textContent='Cancelar cambio';
+    ok.className='primary icon-action10';ok.innerHTML=icon10('check');ok.title='Confirmar cambio';ok.setAttribute('aria-label','Confirmar cambio');cancel.textContent='Cancelar cambio';
     ok.onclick=()=>{
       const targets=scopeRecipients();previousScopeIds=targets.map(scene=>scene.id);explicitScope=true;
       try{
@@ -1360,10 +1361,12 @@
           const source=selectedLayer(),others=targets.filter(scene=>scene!==current());
           if(others.some(scene=>!relatedLayer(scene,source)&&scene.components.length>=30))throw Error('Una escena ya tiene 30 capas.');
           checkpoint();source.scopeLayerId??=C.uid();
-          if(source.overlay){if(!source.stagePlacement){const box=layerRect(source,lastGeometry.r,720,dimensions().h);source.placement={x:box.x/720,y:box.y/dimensions().h,w:box.w/720,rotation:box.rotation};source.stagePlacement=true;}if(!source.reelTiming){source.appearAt=0;source.visibleFor=C.totalDuration(project.scenes);source.reelTiming=true;}}
-          for(const scene of others){const previous=relatedLayer(scene,source),copy={...structuredClone(source),id:previous?.id||C.uid()};if(previous)scene.components[scene.components.indexOf(previous)]=copy;else scene.components.push(copy);}
+          if(source.overlay){if(!source.stagePlacement){const box=layerRect(source,lastGeometry.r,720,dimensions().h);source.placement={x:box.x/720,y:box.y/dimensions().h,w:box.w/720,rotation:box.rotation};source.stagePlacement=true;}}
+          const fillScenes=source.overlay&&(Number(source.appearAt)||0)===0&&(Number(source.visibleFor)||0)>=current().duration-.05;
+          if(source.overlay)source.reelTiming=false;
+          for(const scene of others){const previous=relatedLayer(scene,source),copy={...structuredClone(source),id:previous?.id||C.uid()};if(copy.overlay){copy.reelTiming=false;if(fillScenes){copy.appearAt=0;copy.visibleFor=scene.duration;}}if(previous)scene.components[scene.components.indexOf(previous)]=copy;else scene.components.push(copy);}
           syncForm();changed(true);
-        }else if(scopeChange?.sceneId===current().id&&scopeChange.dock===activeDock){checkpoint();for(const scene of targets)Object.assign(scene,structuredClone(scopeChange.fields));syncForm();changed();}
+        }else if(scopeChange?.sceneId===current().id&&scopeChange.dock===activeDock){checkpoint();for(const scene of targets){Object.assign(scene,structuredClone(scopeChange.fields));if(scopeChange.production)scene.background=scene.productionBackground||null;}scopeBefore512=null;syncForm();changed(true);}
         notify('Cambio aplicado en '+targets.length+(targets.length===1?' escena.':' escenas.'));
       }catch(error){notify(error.message,'error');}
       finally{explicitScope=false;resetScopeChoice();syncSceneScope();syncTimeline();}
@@ -1390,10 +1393,10 @@
     return row;
   }
   function relatedLayer(scene,source){
-    if(!source)return null;
-    const group=source.scopeLayerId||source.overlayGroupId;
-    return scene.components.find(layer=>layer.id===source.id||group&&(layer.scopeLayerId===group||layer.overlayGroupId===group))||
-      (!group&&source.kind==='print'&&!source.baked&&source.src?scene.components.find(layer=>layer.kind===source.kind&&!layer.baked&&layer.src===source.src):null);
+    if(!source)return null;const group=source.scopeLayerId||source.overlayGroupId;
+    const exact=scene.components.find(layer=>layer.id===source.id||group&&(layer.scopeLayerId===group||layer.overlayGroupId===group));if(exact)return exact;
+    if(source.kind==='print'&&!source.baked&&source.src){const same=scene.components.filter(layer=>layer.kind==='print'&&!layer.baked&&layer.src===source.src&&!!layer.overlay===!!source.overlay);if(same.length===1&&(source.overlay||!group))return same[0];}
+    return null;
   }
   function scopedLayers(source=selectedLayer()){
     return scopeScenes().map(scene=>({scene,layer:relatedLayer(scene,source)})).filter(row=>row.layer);
@@ -1412,7 +1415,7 @@
     const group=C.uid(),focused=scenes.includes(current())?current():scenes[0];
     for(const scene of scenes){
       const layer={...structuredClone(source),id:C.uid(),scopeLayerId:group};
-      if(layer.overlay)layer.visibleFor=scene.duration;
+      if(layer.overlay)layer.visibleFor??=scene.duration;
       scene.components.push(layer);
       if(scene===focused)selectedComponent=layer.id;
       if(layer.kind==='text')await renderTextLayer(layer);
@@ -2232,9 +2235,9 @@
   function installReelsV19(){installMotion19();installAiMusic19();}
 
   function fitOverlayTime20(layer){
-    const total=C.totalDuration(project.scenes);layer.reelTiming=true;
-    layer.appearAt=C.clamp(Number(layer.appearAt)||0,0,Math.max(0,total-.1));
-    layer.visibleFor=C.clamp(Number(layer.visibleFor)||.1,.1,Math.max(.1,total-layer.appearAt));
+    const total=C.totalDuration(project.scenes);layer.reelTiming=false;
+    layer.appearAt=C.clamp(Number(layer.appearAt)||0,0,Math.max(0,current().duration-.1));
+    layer.visibleFor=C.clamp(Number(layer.visibleFor)||.1,.1,Math.max(.1,total));
   }
   function commitImageTime20(){
     const layer=selectedLayer();if(!layer?.overlay)return;
@@ -2242,15 +2245,15 @@
     if(!Number.isFinite(start)||!Number.isFinite(length))return;
     resetScopeChoice();layer.appearAt=start;layer.visibleFor=length;fitOverlayTime20(layer);
   }
-  const syncImageTimeBefore20=syncImageTiming12;syncImageTiming12=function(){syncImageTimeBefore20();if(!selectedLayer()?.overlay)return;const total=C.totalDuration(project.scenes);$('#imageAppear12').max=String(total-.1);$('#imageVisible12').max=String(Math.max(.1,total-(selectedLayer().appearAt||0)));};
+  const syncImageTimeBefore20=syncImageTiming12;syncImageTiming12=function(){syncImageTimeBefore20();if(!selectedLayer()?.overlay)return;const total=C.totalDuration(project.scenes);$('#imageAppear12').max=String(Math.max(.1,current().duration-.1));$('#imageVisible12').max=String(Math.max(.1,total));};
   function arrangePanels20(){
     const bg=$('[data-drawer=background]'),layout=bg.querySelector('.background-layout19'),body=layout.querySelector('.background-body19'),frame=$('[data-background-panel14=framing]'),format=$('[data-background-panel14=format]'),side=document.createElement('aside');side.className='background-tools20';side.append(installSceneDuration());
     for(const[node,title]of[[frame,'Encuadre'],[format,'Formato']]){node.hidden=false;const h=document.createElement('strong');h.className='inline-section-title20';h.textContent=title;node.prepend(h);side.append(node);}
     bg.querySelector(':scope > .subtabs')?.remove();$('[data-background-panel14=background]').hidden=false;layout.append(side);
     const add=$('[data-drawer=add]');add.querySelector(':scope > .subtabs')?.remove();for(const[id,title]of[['text','Texto'],['image','Imágenes']]){const p=add.querySelector('[data-add-panel14='+id+']');p.hidden=false;const h=document.createElement('strong');h.className='inline-section-title20';h.textContent=title;p.prepend(h);}add.classList.add('add-layout20');
     for(const id of ['imageAppear12','imageVisible12']){const input=$('#'+id);input.oninput=null;input.onchange=()=>{if(!selectedLayer()?.overlay)return;pause();checkpoint(input._before||project);input._before=null;commitImageTime20();syncForm();changed();};}
-    const whole=document.createElement('button');whole.textContent='Durante todo el reel';whole.onclick=()=>{if(!selectedLayer()?.overlay)return;pause();checkpoint();selectedLayer().appearAt=0;selectedLayer().visibleFor=C.totalDuration(project.scenes);selectedLayer().reelTiming=true;syncImageTiming12();changed();};$('#imageTiming12').append(whole);$('#imageAppear12').closest('label').firstChild.textContent='Aparece en el reel (s)';
-    const apply=document.createElement('button');apply.id='confirmImageTime20';apply.innerHTML=icon10('check');apply.className='icon-action10';apply.title='Aplicar tiempo de la imagen';apply.setAttribute('aria-label',apply.title);apply.onclick=()=>{if(!selectedLayer()?.overlay)return;checkpoint();commitImageTime20();syncForm();changed();notify('Tiempo de la imagen aplicado.');};$('#imageTiming12').append(apply);
+    $('#imageAppear12').closest('label').firstChild.textContent='Aparece en la escena (s)';
+
   }
 
   const musicGenres20={

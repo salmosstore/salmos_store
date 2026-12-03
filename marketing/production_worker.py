@@ -8,6 +8,11 @@ import subprocess
 import sys
 import time
 import traceback
+import faulthandler
+if sys.platform=='win32':
+    import ctypes
+    ctypes.windll.kernel32.SetErrorMode(0x0001|0x0002)
+faulthandler.enable()
 from production_tools import split_layers, follow_layer, duration, ffmpeg, ffmpeg_path
 
 
@@ -38,7 +43,7 @@ def run(folder):
                 (ace/'request.json').write_text(json.dumps(payload))
                 env={**os.environ,'SALMOS_EDITOR_PYTHON':sys.executable,'PYTHONPATH':str(root),'PYTHONUTF8':'1'}
                 with (folder/'ace.log').open('wb') as log:
-                    process=subprocess.Popen([str(root/'python_embeded/python.exe'),str(Path(__file__).with_name('music_worker.py')),str(root),str(ace)],cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT)
+                    process=subprocess.Popen([str(root/'python_embeded/python.exe'),'-X','faulthandler',str(Path(__file__).with_name('music_worker.py')),str(root),str(ace)],cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT)
                     while process.poll() is None:
                         try:
                             status=json.loads((ace/'status.json').read_text())
@@ -47,7 +52,9 @@ def run(folder):
                         time.sleep(.35)
                 status=json.loads((ace/'status.json').read_text()) if (ace/'status.json').exists() else {}
                 if process.returncode or status.get('state')!='done':
-                    raise RuntimeError(status.get('message') or 'El motor no terminó la propuesta de instrumentos.')
+                    if status.get('state')=='error':raise RuntimeError(status.get('message') or 'El motor no pudo generar la propuesta.')
+                    code=f'0x{process.returncode&0xffffffff:08X}' if process.returncode else 'sin resultado'
+                    raise RuntimeError('El motor de música se cerró ('+code+'). No se generó una prueba. El detalle se conservó en ace.log.')
                 source=ace/'cancion.wav'
             layers=split_layers(source,folder,request['models'],report)
             if mode=='generate':

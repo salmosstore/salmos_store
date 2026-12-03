@@ -5,10 +5,10 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.13';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.14';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
-  const songApiVersion=18;
+  const songApiVersion=19;
   const connectionAttempts=2;
   const lyricWords=text=>(text||'').replace(/\[[^\]\n]*\]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
   const trackLyrics=track=>track.request?.lyrics??track.lyrics??'';
@@ -24,13 +24,15 @@
   function uploadRoots(tracks){
     const byId=new Map(tracks.map(track=>[String(track.id),track])),roots=new Map();
     function root(track,seen=new Set()){
-      const id=String(track.id),r=track.request||{};
-      if(roots.has(id))return roots.get(id);
-      if(seen.has(id))return null;seen.add(id);
-      if(track.uploadKind||r.uploadRootId){const found=String(r.uploadRootId||id);roots.set(id,found);return found;}
-      const parentId=r.parentId||r.versionOf||r.reference?.id,parent=parentId&&byId.get(String(parentId));
-      const found=parent?root(parent,seen):r.recordedVoice?String(parentId||id):r.reference?.uploaded?String(r.reference.id):null;
-      if(found)roots.set(id,found);return found;
+      const id=String(track.id),r=track.request||{};if(roots.has(id))return roots.get(id);if(seen.has(id))return null;seen.add(id);
+      const explicit=r.uploadRootId||track.uploadRootId;
+      if(explicit||track.uploadKind||r.uploadKind||r.origin==='uploaded'||track.origin==='uploaded'){const found=String(explicit||r.originalSourceId||id);roots.set(id,found);return found;}
+      const parentIds=[r.parentId,r.versionOf,r.reference?.id,r.originalSourceId,track.originalSourceId].filter(Boolean).map(String);
+      for(const parentId of parentIds){const parent=byId.get(parentId);if(!parent)continue;const found=root(parent,new Set(seen));if(found){roots.set(id,found);return found;}}
+      const knownAIParent=parentIds.some(parentId=>{const p=byId.get(parentId);return p&&!p.uploadKind&&!p.request?.uploadRootId&&!p.request?.voiceOnly&&!p.request?.recordedVoice&&p.request?.origin!=='uploaded';});
+      const legacyUpload=r.recordedVoice||r.reference?.uploaded||r.cleanupSource||r.voiceOnly&&!knownAIParent;
+      if(legacyUpload){const found=String(r.reference?.uploaded?r.reference.id:parentIds[0]||id);roots.set(id,found);return found;}
+      return null;
     }
     tracks.forEach(track=>root(track));return roots;
   }
@@ -719,7 +721,7 @@
       originTab='uploaded';for(const tab of dialog.querySelectorAll('[data-origin]'))tab.setAttribute('aria-selected',String(tab.dataset.origin===originTab));
       say('Audio guardado en Audios subidos.','success');
       await library();
-      await refreshSongs().catch(()=>{});
+      await refreshSongs().catch(()=>{});return record;
     }
     const lyricsDraftKey='salmos-audio-lyrics-draft';
     const lyricsIdPrefix='audio-lyrics:';
@@ -899,11 +901,18 @@
     }
     async function library(){
       const seq=++gallerySeq;
-      const local=await localTracks().catch(()=>[]),entries=new Map(local.map(t=>[t.id,t]));
+      const assets=await dbAction('assets','readonly',store=>store.getAll()).catch(()=>[]),local=assets.filter(a=>a.kind==='ai-music19'),entries=new Map(local.map(t=>[t.id,t]));
       for(const t of remoteTracks){
         const previous=entries.get(t.id);
         entries.set(t.id,{...previous,...t,request:{...previous?.request,...t.request,saved:t.request?.saved||previous?.request?.saved},
           remote:true,localOnly:false,saved20:t.request?.saved||previous?.saved20});
+      }
+      const originals=new Map(assets.filter(a=>a.kind==='song-original'&&a.sourceId).map(a=>[a.id.replace(/^song-original:/,''),String(a.sourceId)]));
+      for(const entry of entries.values())if(originals.has(String(entry.id)))entry.originalSourceId=originals.get(String(entry.id));
+      const initialRoots=uploadRoots([...entries.values()]),knownRoots=new Set(initialRoots.values());
+      for(const entry of entries.values()){
+        const root=initialRoots.get(String(entry.id))||(knownRoots.has(entry.originalSourceId)?entry.originalSourceId:null);
+        if(root&&!entry.request?.uploadRootId){entry.request={...entry.request,uploadRootId:root,origin:'uploaded'};try{await put({...entry,kind:'ai-music19'});}catch{}}
       }
       if(seq!==gallerySeq)return;
       libraryEntries=entries;
@@ -998,7 +1007,7 @@
       async function produce({mode,blob,style,instrument,bpm,events,report}){
         productionCancelled=false;
         const status=await connect();
-        if(status.songApi<18||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
+        if(status.songApi<19||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
         const id=newId();productionJobs.add(id);
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
@@ -1030,7 +1039,7 @@
       }
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         trialGroup:group,nextTrialIndex,
-        productionReadiness(){const data=initiator.data,ready=data?.songApi>=18&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {download:!data||data.songApi<18||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!data||data.songApi<18?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
+        productionReadiness(){const data=initiator.data,ready=data?.songApi>=19&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {download:!data||data.songApi<19||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!data||data.songApi<19?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
         onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
         onRenderProduction:async archive=>(await request('/production/mix',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive},180000)).blob(),
         loadProduction:async()=>{
@@ -1129,9 +1138,9 @@
           await storeMetadata({...source.request,galleryStyle:style});
         },
         voiceReadiness(){
-          const data=initiator.data,ready=data?.songApi>=18&&data.setup?.state==='ready'&&!data.voiceStage&&!data.externalBusy&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';
-          return {ready:!!ready,canClean:!!ready,download:!data||data.songApi<18,
-            help:!data?'Abrí el iniciador.':data.songApi<18?'Actualizá y abrí el iniciador.':data.setup?.state!=='ready'?'Esperá a que el iniciador diga SALMOS listo.':data.voiceStage||data.productionJob?.message||''};
+          const data=initiator.data,ready=data?.songApi>=19&&data.setup?.state==='ready'&&!data.voiceStage&&!data.externalBusy&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';
+          return {ready:!!ready,canClean:!!ready,download:!data||data.songApi<19,
+            help:!data?'Abrí el iniciador.':data.songApi<19?'Actualizá y abrí el iniciador.':data.setup?.state!=='ready'?'Esperá a que el iniciador diga SALMOS listo.':data.voiceStage||data.productionJob?.message||''};
         },
         watchVoice(listener){
           const viewer=Symbol('voice-editor'),stop=initiator.subscribe(listener);
@@ -1271,7 +1280,7 @@
     });
     function editUpload(voice){
       return action('Abriendo el audio subido…',async()=>{
-        const entry={...uploadRecord(),saved:uploadIsSaved(),localOnly:true};
+        const entry={...await saveUpload(uploadRecord()),saved:true,localOnly:true};
         selectAudio(entry,recording.blob);
         await editTrack(entry,{voice});
       });

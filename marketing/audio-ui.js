@@ -70,12 +70,18 @@
     seek.oninput=()=>player.seek(Number(seek.value));
     controls.append(play,fragment,clock);root.append(controls,seek);
     const fields=node('div','audio-range-fields'),start=stepper('Desde (s)',range.start,{max:600,step:.1,onChange:n=>{range.start=clamp(n,0,Math.max(0,range.end-.02));onRange();sync();}}),end=stepper('Hasta (s)',range.end,{min:.02,max:600,step:.1,onChange:n=>{range.end=clamp(n,range.start+.02,getProject().duration);onRange();sync();}});
-    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();});fields.append(start,end,all);root.append(fields);
+    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();}),markI=button('I · Inicio aquí',()=>{range.start=clamp(player.head,0,Math.max(0,range.end-.02));onRange();sync();}),markF=button('F · Final aquí',()=>{range.end=clamp(player.head,range.start+.02,getProject().duration);onRange();sync();});fields.append(start,markI,end,markF,all);root.append(fields);
     function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing?'Ⅱ Pausar':'▶ Escuchar';start.setValue(range.start);end.setValue(range.end);onHead(head);}
     return {element:root,sync,start,end,range};
+  }
+  function rangeHandles(host,{range,getDuration,onChange=()=>{}}){
+    const rail=node('div','audio-if-markers'),start=button('I',null,'audio-if-handle audio-if-start'),end=button('F',null,'audio-if-handle audio-if-end');start.setAttribute('aria-label','Arrastrar inicio I');end.setAttribute('aria-label','Arrastrar final F');rail.append(start,end);host.append(rail);
+    function sync(){const total=getDuration()||1;start.style.left=range.start/total*100+'%';end.style.left=range.end/total*100+'%';start.title='Inicio · '+time(range.start);end.title='Final · '+time(range.end);}
+    for(const [handle,key]of [[start,'start'],[end,'end']]){handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const rect=rail.getBoundingClientRect();handle.setPointerCapture(e.pointerId);const move=event=>{const value=clamp((event.clientX-rect.left)/Math.max(1,rect.width)*getDuration(),0,getDuration());range[key]=key==='start'?Math.min(value,range.end-.02):Math.max(value,range.start+.02);sync();onChange();};handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;};};handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const step=(e.shiftKey?1:.1)*(e.key==='ArrowLeft'?-1:1),value=range[key]+step;range[key]=key==='start'?clamp(value,0,range.end-.02):clamp(value,range.start+.02,getDuration());sync();onChange();};}
+    sync();return {element:rail,sync};
   }
   function confirmChoices(title,message,choices){
     return new Promise(resolve=>{const d=node('dialog','audio-choice-dialog'),h=node('h2','',title),p=node('p','',message),row=node('div','audio-choice-buttons');for(const [value,label]of choices)row.append(button(label,()=>{resolve(value);d.close();}));d.append(h,p,row);d.oncancel=()=>resolve(null);d.onclose=()=>d.remove();document.body.append(d);d.showModal();});
   }
-  window.SalmosAudioUI={clamp,uid,time,node,button,stepper,modal,decode,paintWave,clipEnd,Player,transport,confirmChoices,genreDescription:id=>descriptions[id]||'Elegí un género para ver cómo será su acompañamiento.'};
+  window.SalmosAudioUI={clamp,uid,time,node,button,stepper,modal,decode,paintWave,clipEnd,Player,transport,rangeHandles,confirmChoices,genreDescription:id=>descriptions[id]||'Elegí un género para ver cómo será su acompañamiento.'};
 })();

@@ -18,9 +18,24 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 18
+SONG_API = 19
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
+
+
+def service_settings(request, platform=sys.platform):
+    # The new source-audio production path must not compile/quantize on Windows.
+    # Keep the established text-to-song path's settings unchanged.
+    stable = platform == 'win32' and request.get('productionInstrumental', False)
+    return {'device':'cuda','use_flash_attention':False,'compile_model':not stable,
+            'offload_to_cpu':True,'offload_dit_to_cpu':True,
+            'quantization':None if stable else 'int8_weight_only','use_mlx_dit':False}
+
+
+def child_error_mode():
+    if sys.platform=='win32':
+        import ctypes
+        ctypes.windll.kernel32.SetErrorMode(0x0001|0x0002)
 
 
 def missing_checkpoints(root):
@@ -250,14 +265,17 @@ def run(root, folder):
             else:
                 loading_message = 'Cargando ACE-Step con menor consumo de memoria…'
         status('running', loading_message, .08)
+        child_error_mode()
+        if sys.platform=='win32' and request.get('productionInstrumental'):os.environ['TORCH_COMPILE_DISABLE']='1'
         from acestep.handler import AceStepHandler
         from acestep.llm_inference import LLMHandler
         from acestep.inference import GenerationParams, GenerationConfig, generate_music
         llm = LLMHandler()
         handler = AceStepHandler()
-        message, ok = handler.initialize_service(project_root=str(root), config_path=MODEL,
-            device='cuda', use_flash_attention=False, compile_model=True, offload_to_cpu=True,
-            offload_dit_to_cpu=True, quantization='int8_weight_only', use_mlx_dit=False)
+        child_error_mode()
+        options=service_settings(request)
+        if not options['compile_model']:os.environ['TORCH_COMPILE_DISABLE']='1'
+        message, ok = handler.initialize_service(project_root=str(root), config_path=MODEL,**options)
         if not ok:
             raise RuntimeError(str(message))
         reference = folder / 'referencia.wav'
@@ -347,4 +365,5 @@ def run(root, folder):
 
 
 if __name__ == '__main__':
+    child_error_mode()
     sys.exit(run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()))
