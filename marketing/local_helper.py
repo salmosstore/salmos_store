@@ -62,6 +62,12 @@ def prepare_editor_dependencies():
             lyrics_ready = True
         except (OSError, subprocess.SubprocessError):
             print('La revisión automática de letras no está disponible. Podés escuchar y revisar la letra de la toma generada.', flush=True)
+    EDITOR_SETUP={'state':'preparing','message':'Preparando las capas de producción musical…'}
+    try:
+        from production_tools import prepare,prepared
+        if not prepared(music_bridge.DATA):prepare(music_bridge.DATA)
+    except (OSError,subprocess.SubprocessError,ImportError) as error:
+        print('La producción por capas no está lista: '+str(error),flush=True);missing.append('production_layers')
     EDITOR_SETUP = {'state': 'ready', 'missing': missing, 'lyricsReady': lyrics_ready}
     print('SALMOS listo. Volvé al Estudio de audio.', flush=True)
 
@@ -497,6 +503,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.json_response({'error': 'Origen no autorizado.'}, 403)
         path = urllib.parse.urlparse(self.path).path
         if project_storage.post(self,path):return
+        if EDITOR_SETUP['state'] != 'ready' and path.startswith('/api/music/production/'):
+            return self.json_response({'error':'Esperá a que el iniciador indique SALMOS listo.'},409)
         if EDITOR_SETUP['state'] != 'ready' and path in ('/api/music/transcribe','/api/music/voice','/api/music/accompaniment','/api/music/generate','/api/music/mp3','/api/wan/generate','/api/tts'):
             return self.json_response({'error':'Esperá a que el iniciador indique SALMOS listo.'},409)
         if path == '/api/music/mp3':

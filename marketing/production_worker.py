@@ -1,0 +1,72 @@
+"""One explicit production job: ACE proposal, then real AI instrument layers."""
+from __future__ import annotations
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from production_tools import split_layers, follow_layer, duration, ffmpeg, ffmpeg_path
+
+
+def run(folder):
+    folder=Path(folder);request=json.loads((folder/'production-request.json').read_text())
+    def report(message,progress):
+        staged=folder/'production-status.tmp'
+        staged.write_text(json.dumps({'state':'running','message':message,'progress':progress},ensure_ascii=False))
+        staged.replace(folder/'production-status.json')
+    def finish(value):
+        (folder/'production-status.json').write_text(json.dumps(value,ensure_ascii=False))
+    try:
+        source=folder/'input.wav';mode=request['mode'];actual=duration(source)
+        if mode=='follow':
+            report('Agregando el instrumento con el pulso de la capa elegida…',.25)
+            filename='follow.flac'
+            detail=follow_layer(source,folder/filename,request['instrument'],Path(__file__).with_name('instrumentos.zip'),request.get('bpm'),request.get('key'),request.get('events'))
+            layers=[{**detail,'file':filename,'key':'follow','name':request.get('name','Instrumento añadido')}]
+        else:
+            if mode=='generate':
+                root=Path(request['aceRoot']);ace=folder/'ace';ace.mkdir()
+                shutil.copyfile(source,ace/'referencia.wav')
+                payload={'name':'Propuesta de instrumentos','caption':request['caption'],
+                         'lyrics':'','instrumental':True,'voice':'auto','duration':max(10,actual),
+                         'reference':{'uploaded':True,'kind':'production'},'referenceDuration':actual,
+                         'productionInstrumental':True,'bpm':request.get('bpm'),'seed':-1,
+                         'style':request.get('style','rock'),'saved':False}
+                (ace/'request.json').write_text(json.dumps(payload))
+                env={**os.environ,'SALMOS_EDITOR_PYTHON':sys.executable,'PYTHONPATH':str(root),'PYTHONUTF8':'1'}
+                with (folder/'ace.log').open('wb') as log:
+                    process=subprocess.Popen([str(root/'python_embeded/python.exe'),str(Path(__file__).with_name('music_worker.py')),str(root),str(ace)],cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT)
+                    while process.poll() is None:
+                        try:
+                            status=json.loads((ace/'status.json').read_text())
+                            report(status.get('message','Generando la propuesta con IA…'),.03+.47*status.get('progress',0))
+                        except (OSError,ValueError):pass
+                        time.sleep(.35)
+                status=json.loads((ace/'status.json').read_text()) if (ace/'status.json').exists() else {}
+                if process.returncode or status.get('state')!='done':
+                    raise RuntimeError(status.get('message') or 'El motor no terminó la propuesta de instrumentos.')
+                source=ace/'cancion.wav'
+            layers=split_layers(source,folder,request['models'],report)
+            if mode=='generate':
+                # The model's vocal stem is deliberately excluded. The user's
+                # clean voice remains an independent, unchanged client-side layer.
+                layers=[layer for layer in layers if layer['kind']!='voice']
+            if not layers:raise RuntimeError('No se distinguieron instrumentos en el resultado. Tu audio se conservó.')
+            for layer in layers:
+                file=folder/layer['file'];target=folder/('fit-'+layer['file'])
+                ffmpeg(ffmpeg_path(),'-i',file,'-af',f'apad,atrim=duration={actual}', '-ar','44100','-c:a','flac',target)
+                target.replace(file);layer['duration']=actual
+        manifest={'format':'SALMOS_PRODUCTION_LAYERS','version':1,'style':request.get('style',''),
+                  'duration':actual,'layers':layers,'mode':mode,'bpm':request.get('bpm')}
+        (folder/'layers.json').write_text(json.dumps(manifest,ensure_ascii=False))
+        finish({'state':'done','message':'Propuesta lista en capas. Todavía no está guardada como prueba.','progress':1,'manifest':manifest})
+    except Exception as error:
+        traceback.print_exc();finish({'state':'error','message':str(error)[:600],'progress':0});return 1
+    return 0
+
+
+if __name__=='__main__':
+    sys.exit(run(Path(sys.argv[1]).resolve()))

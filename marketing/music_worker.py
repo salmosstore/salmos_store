@@ -18,7 +18,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 17
+SONG_API = 18
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -270,7 +270,7 @@ def run(root, folder):
             if not recorded_voice and request['duration'] > request.get('referenceDuration', request['duration']):
                 status('running', 'Ampliando el ritmo para que entre toda la letra…', .12)
                 extend_reference(reference, request['duration'])
-            task = {'task_type': 'cover', 'src_audio': str(reference), 'audio_cover_strength': .72}
+            task = {'task_type': 'cover', 'src_audio': str(reference), 'audio_cover_strength': .85 if request.get('productionInstrumental') else .72}
         prompt = {**request, 'instrumental': instrumental}
         seed = request['seed']
         inputs = {'caption': song_caption(prompt), 'lyrics': song_lyrics(prompt),

@@ -1,0 +1,81 @@
+/* Shared controls for cleanup and production; no instrument sequencer. */
+(() => {
+  'use strict';
+  const clamp=(n,a,b)=>Math.min(b,Math.max(a,n)),uid=()=>crypto.randomUUID().replaceAll('-','');
+  const time=n=>Math.floor(Math.max(0,n)/60)+':'+(Math.max(0,n)%60).toFixed(2).padStart(5,'0');
+  const node=(tag,className,text)=>{const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=text;return el;};
+  const button=(label,click,className='')=>{const el=node('button',className,label);el.type='button';if(click)el.onclick=click;return el;};
+  const descriptions={house:'Bombo constante en los cuatro tiempos, bajo marcado y sonidos electrónicos.',deep:'House más suave: bajo cálido, acordes envolventes y menos intensidad.',organic:'Base electrónica con percusión acústica y texturas naturales.',urban:'Pop con batería programada, bajo y melodías vocales; no es cumbia.',reggaeton:'Ritmo dembow, bajo profundo y percusión electrónica.',trap:'Bajo 808, redoblante espaciado y hi-hats rápidos.',hiphop:'Batería con pulso marcado, bajo y acompañamiento sencillo.',dance:'Pop bailable con sintetizadores y bombo constante.',rnb:'Voz melódica, armonías suaves y un ritmo relajado.',funk:'Bajo sincopado, batería precisa y guitarra rítmica.',rock:'Batería acústica con bombo y redoblante, bajo y guitarras eléctricas rítmicas.',gospel:'Piano, órgano, bajo y batería con un acompañamiento expresivo.',worship:'Acompañamiento de adoración con piano, guitarras y una base que crece gradualmente.',ballad:'Acompañamiento tranquilo, con piano o guitarra y percusión moderada.',reggae:'Guitarra a contratiempo, bajo protagonista y batería relajada.',cumbia:'Cumbia norteña mexicana: acordeón, bajo y percusión característica.',bachata:'Guitarras rítmicas, bongó y güira con pulso de bachata.',salsa:'Piano, bajo y percusión latina con clave de salsa.',merengue:'Ritmo rápido y continuo con güira y tambora.',bossa:'Guitarra suave, acordes cálidos y percusión de bossa nova.',lofi:'Base tranquila de hip hop con teclados y sonidos suaves.'};
+  function stepper(label,value,{min=0,max=2,step=.05,unit='',percent=false,onChange=()=>{}}={}){
+    const root=node('label','audio-stepper'),title=node('span','',label),row=node('span','audio-stepper-row'),input=node('input');
+    input.type='text';input.inputMode='decimal';input.setAttribute('aria-label',label);let current=value;
+    const format=n=>(percent?Math.round(n*100):Number(n.toFixed(3))).toLocaleString('es-AR',{maximumFractionDigits:3})+unit;
+    function set(n,emit=true){if(!Number.isFinite(n))return;current=clamp(n,min,max);input.value=format(current);if(emit)onChange(current);}
+    const minus=button('−',()=>set(current-step)),plus=button('+',()=>set(current+step));
+    minus.setAttribute('aria-label','Disminuir '+label);plus.setAttribute('aria-label','Aumentar '+label);
+    input.onchange=()=>{const n=Number(input.value.replace(/\s|%|×|s/g,'').replace(',','.'));set(percent?n/100:n);};
+    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur();}if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set(current+(e.key==='ArrowUp'?step:-step));}};
+    row.append(minus,input,plus);root.append(title,row);root.setValue=n=>set(n,false);root.getValue=()=>current;root.input=input;set(value,false);return root;
+  }
+  function modal(title,stage){
+    const dialog=node('dialog','audio-workflow-modal '+stage),head=node('header','audio-workflow-head');
+    const titles=node('div','audio-workflow-titles'),h=node('h2','',title),status=node('p','audio-workflow-status');status.setAttribute('role','status');
+    titles.append(h,status);head.append(titles);const body=node('div','audio-workflow-body'),footer=node('footer','audio-workflow-footer');
+    dialog.append(head,body,footer);dialog.setAttribute('aria-label',title);
+    return {dialog,head,body,footer,status,show:()=>{document.body.append(dialog);dialog.showModal();},close:()=>dialog.close(),message:text=>{status.textContent=text;}};
+  }
+  const decode=async blob=>{const context=new OfflineAudioContext(2,1,44100);return context.decodeAudioData(await blob.arrayBuffer());};
+  function paintWave(canvas,buffer,{from=0,to=buffer.duration,color='#f1aacb'}={}){
+    const rect=canvas.getBoundingClientRect(),width=Math.max(20,Math.round((rect.width||600)*devicePixelRatio)),height=Math.max(12,Math.round((rect.height||60)*devicePixelRatio));
+    canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d'),values=buffer.getChannelData(0);ctx.fillStyle=color;
+    const first=from*buffer.sampleRate,length=Math.max(1,(to-from)*buffer.sampleRate);
+    for(let x=0;x<width;x++){const a=Math.max(0,Math.floor(first+x/width*length)),b=Math.min(values.length,Math.ceil(first+(x+1)/width*length));let peak=0;const skip=Math.max(1,Math.floor((b-a)/24));for(let j=a;j<b;j+=skip)peak=Math.max(peak,Math.abs(values[j]));const h=Math.max(1,Math.sqrt(peak)*height*.46);ctx.fillRect(x,height/2-h,1,2*h);}
+  }
+  const clipEnd=(layer,clip)=>clip.start+(clip.out-clip.in)/((layer.rate||1)*(clip.rate||1));
+  class Player{
+    constructor(getProject,assets,onTime=()=>{},onError=()=>{}){this.getProject=getProject;this.assets=assets;this.onTime=onTime;this.onError=onError;this.head=0;this.playing=false;this.entries=new Map();this.urls=new Map();}
+    async play({from=this.head,to=this.getProject().duration,onlyVoice=false}={}){
+      this.beforePlay?.();
+      this.stop();this.head=from>=to?0:from;this.until=to;this.onlyVoice=onlyVoice;
+      this.ctx??=new AudioContext();await this.ctx.resume();this.clock=this.ctx.currentTime;this.start=this.head;this.playing=true;this.tick();
+    }
+    seek(value){const resume=this.playing,onlyVoice=this.onlyVoice;this.stop();this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);if(resume)void this.play({from:this.head,onlyVoice});}
+    stop(){this.playing=false;cancelAnimationFrame(this.frame);for(const entry of this.entries.values()){entry.audio.pause();entry.gain.gain.value=0;}this.onTime(this.head,false);}
+    tick(){
+      if(!this.playing)return;
+      const p=this.getProject(),speed=p.speed||1;this.head=this.start+(this.ctx.currentTime-this.clock)*speed;
+      if(this.head>=Math.min(p.duration,this.until)){this.head=Math.min(p.duration,this.until);this.stop();return;}
+      const active=new Set();
+      for(const layer of p.layers){if(layer.muted||this.onlyVoice&&layer.kind!=='voice')continue;
+        for(const clip of layer.clips){const end=clipEnd(layer,clip);if(clip.muted||this.head<clip.start||this.head>=end)continue;active.add(clip.id);
+          let entry=this.entries.get(clip.id);
+          if(!entry){const asset=this.assets.get(layer.sourceId);if(!asset)continue;let url=this.urls.get(layer.sourceId);if(!url){url=URL.createObjectURL(asset.blob);this.urls.set(layer.sourceId,url);}
+            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain};this.entries.set(clip.id,entry);}
+          const rate=(layer.rate||1)*(clip.rate||1),position=clip.in+(this.head-clip.start)*rate;
+          entry.audio.playbackRate=clamp(rate*speed,.0625,16);entry.audio.preservesPitch=true;
+          if(!entry.audio.seeking&&Math.abs(entry.audio.currentTime-position)>.12)try{entry.audio.currentTime=position;}catch{}
+          const fade=clamp(Math.min(this.head-clip.start,end-this.head)/.008,0,1);
+          entry.gain.gain.setTargetAtTime((p.volume??1)*(layer.volume??1)*(clip.volume??1)*fade,this.ctx.currentTime,.005);
+          if(entry.audio.paused)entry.audio.play().catch(error=>{if(this.playing&&error.name!=='AbortError'){this.stop();this.onError(error.message);}});
+        }
+      }
+      for(const [id,entry] of this.entries)if(!active.has(id)){entry.audio.pause();entry.gain.gain.value=0;}
+      this.onTime(this.head,true);this.frame=requestAnimationFrame(()=>this.tick());
+    }
+    dispose(){this.stop();for(const entry of this.entries.values()){entry.audio.src='';entry.audio.load();}for(const url of this.urls.values())URL.revokeObjectURL(url);this.entries.clear();this.urls.clear();this.ctx?.close().catch(()=>{});}
+  }
+  function transport(player,getProject,{range,onRange=()=>{},onHead=()=>{}}){
+    const root=node('section','audio-transport'),controls=node('div','audio-transport-controls'),clock=node('output'),seek=node('input');seek.type='range';seek.min=0;seek.step=.01;seek.setAttribute('aria-label','Posición de escucha');
+    const play=button('▶ Escuchar',()=>player.playing?player.stop():void player.play()),fragment=button('Escuchar franja I–F',()=>void player.play({from:range.start,to:range.end}));
+    seek.oninput=()=>player.seek(Number(seek.value));
+    controls.append(play,fragment,clock);root.append(controls,seek);
+    const fields=node('div','audio-range-fields'),start=stepper('Desde (s)',range.start,{max:600,step:.1,onChange:n=>{range.start=clamp(n,0,Math.max(0,range.end-.02));onRange();sync();}}),end=stepper('Hasta (s)',range.end,{min:.02,max:600,step:.1,onChange:n=>{range.end=clamp(n,range.start+.02,getProject().duration);onRange();sync();}});
+    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();});fields.append(start,end,all);root.append(fields);
+    function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing?'Ⅱ Pausar':'▶ Escuchar';start.setValue(range.start);end.setValue(range.end);onHead(head);}
+    return {element:root,sync,start,end,range};
+  }
+  function confirmChoices(title,message,choices){
+    return new Promise(resolve=>{const d=node('dialog','audio-choice-dialog'),h=node('h2','',title),p=node('p','',message),row=node('div','audio-choice-buttons');for(const [value,label]of choices)row.append(button(label,()=>{resolve(value);d.close();}));d.append(h,p,row);d.oncancel=()=>resolve(null);d.onclose=()=>d.remove();document.body.append(d);d.showModal();});
+  }
+  window.SalmosAudioUI={clamp,uid,time,node,button,stepper,modal,decode,paintWave,clipEnd,Player,transport,confirmChoices,genreDescription:id=>descriptions[id]||'Elegí un género para ver cómo será su acompañamiento.'};
+})();

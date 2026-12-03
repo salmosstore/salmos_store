@@ -4,6 +4,7 @@ from __future__ import annotations
 import filecmp
 import importlib.util
 import json
+import hashlib
 import io
 import tempfile
 import urllib.parse
@@ -18,6 +19,8 @@ import threading
 import time
 import traceback
 import uuid
+import production_bridge
+import production_tools
 from pathlib import Path
 from voice_tools import cleanup_voice, ffmpeg, ffmpeg_path, separate_voice, tempo_grid, replace_region
 
@@ -68,7 +71,7 @@ def write_status(folder, status):
 
 def busy():
     with LOCK:
-        return bool(JOB and JOB['process'].poll() is None)
+        return bool(JOB and JOB['process'].poll() is None) or production_bridge.is_busy()
 
 
 def stopped_status(folder, exit_code):
@@ -112,7 +115,8 @@ def state(job_id=None):
                 'musicReaderVersion': 1 if memory_error_status else 0, 'installed': bool(root), 'missingCheckpoints': missing,
                 'transcription': importlib.util.find_spec('faster_whisper') is not None,
                 'transcriptionStage': TRANSCRIPTION_STAGE, 'voiceStage': VOICE_STAGE, 'job': status,
-                'backingReady': (ROOT / 'instrumentos.zip').is_file()}
+                'backingReady': (ROOT / 'instrumentos.zip').is_file(),
+                'productionReady':production_tools.prepared(DATA),'productionJob':production_bridge.status(sys.modules[__name__])}
 
 
 def validate_request(data):
@@ -170,9 +174,9 @@ def reference_inbox():
     return DATA / 'referencias-pendientes'
 
 
-def pcm_duration(path, minimum=10, channels=(1,2)):
+def pcm_duration(path, minimum=10, channels=(1,2), widths=(2,)):
     with wave.open(str(path), 'rb') as audio:
-        if audio.getnchannels() not in channels or audio.getsampwidth() != 2 or not 8000 <= audio.getframerate() <= 48000:
+        if audio.getnchannels() not in channels or audio.getsampwidth() not in widths or not 8000 <= audio.getframerate() <= 48000:
             raise ValueError('El ritmo de referencia debe ser un WAV mono o estéreo de 16 bits.')
         frames = audio.getnframes()
         duration = frames / audio.getframerate()
@@ -387,6 +391,20 @@ def start(data, wan_running=False, lyrics_ready=None):
             return state(folder.name)
         if busy() or VOICE_LOCK.locked():
             raise RuntimeError('Ya se está generando una canción.')
+        parent=DATA/request['versionOf'] if re.fullmatch(r'[a-f0-9]{32}',request['versionOf']) else None
+        previous={}
+        if parent and (parent/'request.json').is_file():previous=json.loads((parent/'request.json').read_text(encoding='utf-8'))
+        words=' '.join(lyric_tokens(request['lyrics'])) if 'lyric_tokens' in globals() else ' '.join(re.findall(r'\w+',request['lyrics'].casefold()))
+        group=previous.get('trialGroup') or (hashlib.sha256(words.encode()).hexdigest()[:32] if words else job_id)
+        indices=[]
+        for saved in DATA.glob('*/request.json'):
+            try:
+                item=json.loads(saved.read_text(encoding='utf-8'))
+                same=item.get('trialGroup')==group
+                if not item.get('trialGroup') and words:same=' '.join(re.findall(r'\w+',item.get('lyrics','').casefold()))==words
+                if same:indices.append(int(item.get('trialIndex',1)))
+            except (OSError,ValueError,TypeError):pass
+        request.update(trialGroup=group,trialIndex=max(indices,default=0)+1)
         if not request['instrumental'] and lyrics_ready is False and SONG_API < 6:
             raise RuntimeError('La revisión de letras no está lista. Volvé a abrir el iniciador con conexión a internet.')
         reference = request['reference']
@@ -499,6 +517,7 @@ def lyric_diagnostic(folder):
 
 
 def get(handler, path, setup=None):
+    if production_bridge.get(sys.modules[__name__],handler,path):return True
     if path == '/api/music':
         handler.json_response(state())
         return True
@@ -661,7 +680,7 @@ def save_audio_version(handler, track_id):
     if not name or len(name) > 100 or (parent_id and not re.fullmatch(r'[a-f0-9]{32}', parent_id)) or track_id == parent_id:
         raise ValueError('Revisá el nombre de la versión.')
     size = int(handler.headers.get('Content-Length', '0'))
-    if handler.headers.get('Content-Type', '').split(';')[0] != 'audio/wav' or not 44 < size <= 108 * 1024 * 1024:
+    if handler.headers.get('Content-Type', '').split(';')[0] != 'audio/wav' or not 44 < size <= 162 * 1024 * 1024:
         raise ValueError('La versión debe ser un archivo WAV de hasta diez minutos.')
     DATA.mkdir(parents=True, exist_ok=True)
     destination = DATA / track_id
@@ -679,10 +698,10 @@ def save_audio_version(handler, track_id):
                 remaining -= len(chunk)
         with wave.open(str(audio)) as audio_file:
             duration = audio_file.getnframes() / audio_file.getframerate()
-            if not 0 < duration <= 601 or audio_file.getnchannels() not in (1, 2) or audio_file.getsampwidth() != 2:
+            if not 0 < duration <= 601 or audio_file.getnchannels() not in (1, 2) or audio_file.getsampwidth() not in (2,3):
                 raise ValueError('El audio de esta versión no es válido.')
             audio_file.setpos(audio_file.getnframes()-1)
-            if len(audio_file.readframes(1)) != audio_file.getnchannels()*2:
+            if len(audio_file.readframes(1)) != audio_file.getnchannels()*audio_file.getsampwidth():
                 raise ValueError('El audio de esta versión está incompleto.')
         request = {}
         if parent_id:
@@ -734,7 +753,7 @@ def replace_audio(handler, track_id):
     with tempfile.TemporaryDirectory(dir=DATA, prefix='.edicion-') as temp:
         staged = Path(temp) / 'audio.wav'
         read_wav_upload(handler, staged)
-        duration = pcm_duration(staged, minimum=.02)
+        duration = pcm_duration(staged, minimum=.02, widths=(2,3))
         with LOCK:
             if JOB and JOB['id'] == track_id and JOB['process'].poll() is None:
                 raise RuntimeError('Esperá a que termine la generación.')
@@ -768,6 +787,7 @@ def replace_audio(handler, track_id):
 
 
 def post(handler, path, wan_running=False, lyrics_ready=None):
+    if production_bridge.post(sys.modules[__name__],handler,path,wan_running):return True
     if path in ('/api/music/voice','/api/music/accompaniment'):
         try:
             if wan_running:raise RuntimeError('Esperá a que termine el movimiento de video.')
