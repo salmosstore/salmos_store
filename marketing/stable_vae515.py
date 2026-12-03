@@ -1,6 +1,8 @@
 """Keep source-audio VAE work on CPU in the isolated Windows production process.
 
-The installed ACE code is not modified. DiT stays on its configured device.
+The installed ACE code is not modified. After service initialization, DiT stays
+on GPU until this one-job process exits. Its CUDA-to-CPU offload is the native
+crash site shown by the production log; CPU VAE decoding does not need its VRAM.
 """
 from contextlib import contextmanager
 from functools import wraps
@@ -12,6 +14,11 @@ def install_cpu_vae(handler, report=print):
     if vae is None:raise RuntimeError('El motor no expuso el VAE para procesar la referencia.')
     vae.to(device='cpu',dtype=torch.float32)
     vae.eval()
+    # Set this AFTER initialize_service: startup still offloads the models so
+    # the text encoder can run before DiT occupies VRAM. ACE's model context
+    # then takes its persistent-DiT branch and never calls model.to('cpu')
+    # when diffusion exits (including exception unwinding).
+    handler.offload_dit_to_cpu=False
     original_context=handler._load_model_context
 
     @contextmanager
@@ -50,4 +57,4 @@ def install_cpu_vae(handler, report=print):
     for owner,name in ((handler,'tiled_decode'),(vae,'decode'),(vae,'encode')):
         fn=getattr(owner,name,None)
         if callable(fn):setattr(owner,name,cpu_decode(fn))
-    report('[SALMOS] CPU VAE configured; DiT device='+str(handler.device))
+    report('[SALMOS] CPU VAE configured; DiT device='+str(handler.device)+'; DiT remains resident until this worker exits (production fix 50.16).')
