@@ -33,7 +33,7 @@ def status(ctx, identifier=None):
             if not running:return None
             identifier=running
         folder=draft_folder(ctx,identifier)
-        try:result=json.loads((folder/'production-status.json').read_text())
+        try:result=json.loads((folder/'production-status.json').read_text(encoding='utf-8'))
         except (OSError,ValueError):result={'state':'running','message':'Preparando la producción…','progress':0}
         job=JOBS.get(identifier)
         if job and job['process'].poll() is not None and result['state']=='running':
@@ -90,8 +90,8 @@ def start(ctx, handler):
                 events=json.loads(query['events'][0])
                 if not isinstance(events,list) or len(events)>4000 or any(type(at) not in (int,float) or not 0<=at<=600 for at in events):raise ValueError('Revisá los tiempos de la capa de referencia.')
                 request['events']=sorted(events)
-            (folder/'production-request.json').write_text(json.dumps(request))
-            (folder/'production-status.json').write_text(json.dumps({'state':'running','message':'Preparando la producción…','progress':0}))
+            (folder/'production-request.json').write_text(json.dumps(request),encoding='utf-8')
+            (folder/'production-status.json').write_text(json.dumps({'state':'running','message':'Preparando la producción…','progress':0}),encoding='utf-8')
             env={**os.environ,'PYTHONUTF8':'1','SALMOS_MUSIC_FFMPEG':ctx.ffmpeg_path() or ''}
             options={'creationflags':subprocess.CREATE_NEW_PROCESS_GROUP} if os.name=='nt' else {'start_new_session':True}
             with (folder/'production.log').open('wb') as log:
@@ -101,6 +101,18 @@ def start(ctx, handler):
         except Exception:
             shutil.rmtree(folder,ignore_errors=True);raise
     return status(ctx,identifier)
+
+
+def error_log(ctx,identifier):
+    folder=draft_folder(ctx,identifier);saved=ctx.DATA/'.production-errors'/(identifier+'.json')
+    if not folder.exists() and saved.exists():return json.loads(saved.read_text(encoding='utf-8'))
+    chunks=[]
+    for name in ('ace.log','production.log'):
+        file=folder/name
+        if file.exists():
+            with file.open('rb') as stream:
+                stream.seek(0,2);stream.seek(max(0,stream.tell()-32000));chunks.append(name+'\n'+stream.read().decode('utf-8',errors='replace'))
+    return {'id':identifier,'text':'\n\n'.join(chunks)}
 
 
 def cancel(ctx,identifier,discard=False):
@@ -119,8 +131,13 @@ def cancel(ctx,identifier,discard=False):
             try:job['process'].wait(timeout=5)
             except subprocess.TimeoutExpired:job['process'].kill()
         if folder.exists():
-            if discard:shutil.rmtree(folder)
-            else:(folder/'production-status.json').write_text(json.dumps({'state':'cancelled','message':'Producción cancelada.','progress':0}))
+            if discard:
+                logs=error_log(ctx,identifier)
+                if logs['text']:
+                    archive=ctx.DATA/'.production-errors';archive.mkdir(exist_ok=True)
+                    (archive/(identifier+'.json')).write_text(json.dumps(logs,ensure_ascii=False),encoding='utf-8')
+                shutil.rmtree(folder)
+            else:(folder/'production-status.json').write_text(json.dumps({'state':'cancelled','message':'Producción cancelada.','progress':0}),encoding='utf-8')
         if discard:JOBS.pop(identifier,None)
     return {'cancelled':identifier,'discarded':discard}
 
@@ -143,8 +160,10 @@ def get(ctx,handler,path):
             folder=draft_folder(ctx,parts[1])
             if not folder.exists():raise ValueError('La prueba temporal ya no está disponible.')
             handler.json_response(status(ctx,parts[1]))
+        elif len(parts)==2 and parts[0]=='logs':
+            handler.json_response(error_log(ctx,parts[1]))
         elif len(parts)==3 and parts[0]=='files':
-            folder=draft_folder(ctx,parts[1]);manifest=json.loads((folder/'layers.json').read_text())
+            folder=draft_folder(ctx,parts[1]);manifest=json.loads((folder/'layers.json').read_text(encoding='utf-8'))
             if parts[2] not in [layer['file'] for layer in manifest['layers']]:raise ValueError('Capa no válida.')
             send_file(handler,folder/parts[2],'audio/flac')
         elif len(parts)==2 and parts[0]=='project':
@@ -184,12 +203,12 @@ def post(ctx,handler,path,wan_busy=False):
                 destination=ctx.DATA/identifier
                 with ctx.LOCK:
                     existing=destination.is_dir()
-                    previous=json.loads((destination/'request.json').read_text()) if existing else {}
+                    previous=json.loads((destination/'request.json').read_text(encoding='utf-8')) if existing else {}
                     if existing and int(previous.get('editRevision',0))!=revision and (destination/'production.zip').is_file() and (destination/'production.zip').read_bytes()==payload:
                         handler.json_response({'id':identifier,'name':previous['name'],'saved':True,'request':previous,'duration':previous['duration']});return True
                     if existing and int(previous.get('editRevision',0))!=revision:raise ValueError('Esta prueba cambió en otra ventana. Volvé a abrirla.')
                     if not previous and parent_id:
-                        try:previous=json.loads((ctx.DATA/parent_id/'request.json').read_text())
+                        try:previous=json.loads((ctx.DATA/parent_id/'request.json').read_text(encoding='utf-8'))
                         except FileNotFoundError:pass
                     request={**previous,'name':name,'duration':project['duration']/project.get('speed',1),
                         'saved':True,'audioEdit':True,'productionProject':True,'parentId':previous.get('parentId',parent_id),
@@ -225,10 +244,10 @@ def post(ctx,handler,path,wan_busy=False):
             with tempfile.TemporaryDirectory(prefix='.production-save-',dir=ctx.DATA) as temp:
                 project=unpack_project(payload,Path(temp))
                 staged=destination/'production.tmp';staged.write_bytes(payload);staged.replace(destination/'production.zip')
-                request=json.loads((destination/'request.json').read_text())
+                request=json.loads((destination/'request.json').read_text(encoding='utf-8'))
                 request.update(productionProject=True,trialIndex=project.get('trialIndex'),trialGroup=project.get('trialGroup'),
                                style=project.get('style') or request.get('style',''),saved=True)
-                staged=destination/'request.tmp';staged.write_text(json.dumps(request,ensure_ascii=False));staged.replace(destination/'request.json')
+                staged=destination/'request.tmp';staged.write_text(json.dumps(request,ensure_ascii=False),encoding='utf-8');staged.replace(destination/'request.json')
             handler.json_response({'saved':True,'id':parts[1],'productionProject':True})
         else:raise ValueError('Acción de producción no disponible.')
     except (ValueError,zipfile.BadZipFile) as error:handler.json_response({'error':str(error)},422)

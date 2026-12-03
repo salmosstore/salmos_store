@@ -18,7 +18,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 19
+SONG_API = 20
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -274,6 +274,7 @@ def run(root, folder):
         handler = AceStepHandler()
         child_error_mode()
         options=service_settings(request)
+        print('[SALMOS] songApi='+str(SONG_API)+' production='+str(bool(request.get('productionInstrumental')))+' settings='+json.dumps(options),flush=True)
         if not options['compile_model']:os.environ['TORCH_COMPILE_DISABLE']='1'
         message, ok = handler.initialize_service(project_root=str(root), config_path=MODEL,**options)
         if not ok:
@@ -300,6 +301,10 @@ def run(root, folder):
         # or a source-conditioned cover, where it belongs to an existing performance.
         if instrumental or task:
             inputs['bpm'] = request.get('bpm')
+        if sys.platform=='win32' and request.get('productionInstrumental'):
+            from stable_vae515 import install_cpu_vae
+            status('running','Procesando la referencia con VAE en CPU y el motor musical en GPU…',.13)
+            install_cpu_vae(handler,lambda line:print(line,flush=True))
         params = GenerationParams(**inputs, **task)
         config = GenerationConfig(batch_size=1, allow_lm_batch=False, audio_format='wav',
             use_random_seed=seed < 0, seeds=None if seed < 0 else [seed])

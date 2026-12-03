@@ -17,13 +17,13 @@ from production_tools import split_layers, follow_layer, duration, ffmpeg, ffmpe
 
 
 def run(folder):
-    folder=Path(folder);request=json.loads((folder/'production-request.json').read_text())
+    folder=Path(folder);request=json.loads((folder/'production-request.json').read_text(encoding='utf-8'))
     def report(message,progress):
         staged=folder/'production-status.tmp'
-        staged.write_text(json.dumps({'state':'running','message':message,'progress':progress},ensure_ascii=False))
+        staged.write_text(json.dumps({'state':'running','message':message,'progress':progress},ensure_ascii=False),encoding='utf-8')
         staged.replace(folder/'production-status.json')
     def finish(value):
-        (folder/'production-status.json').write_text(json.dumps(value,ensure_ascii=False))
+        (folder/'production-status.json').write_text(json.dumps(value,ensure_ascii=False),encoding='utf-8')
     try:
         source=folder/'input.wav';mode=request['mode'];actual=duration(source)
         if mode=='follow':
@@ -40,17 +40,17 @@ def run(folder):
                          'reference':{'uploaded':True,'kind':'production'},'referenceDuration':actual,
                          'productionInstrumental':True,'bpm':request.get('bpm'),'seed':-1,
                          'style':request.get('style','rock'),'saved':False}
-                (ace/'request.json').write_text(json.dumps(payload))
+                (ace/'request.json').write_text(json.dumps(payload),encoding='utf-8')
                 env={**os.environ,'SALMOS_EDITOR_PYTHON':sys.executable,'PYTHONPATH':str(root),'PYTHONUTF8':'1'}
                 with (folder/'ace.log').open('wb') as log:
                     process=subprocess.Popen([str(root/'python_embeded/python.exe'),'-X','faulthandler',str(Path(__file__).with_name('music_worker.py')),str(root),str(ace)],cwd=root,env=env,stdout=log,stderr=subprocess.STDOUT)
                     while process.poll() is None:
                         try:
-                            status=json.loads((ace/'status.json').read_text())
+                            status=json.loads((ace/'status.json').read_text(encoding='utf-8'))
                             report(status.get('message','Generando la propuesta con IA…'),.03+.47*status.get('progress',0))
                         except (OSError,ValueError):pass
                         time.sleep(.35)
-                status=json.loads((ace/'status.json').read_text()) if (ace/'status.json').exists() else {}
+                status=json.loads((ace/'status.json').read_text(encoding='utf-8')) if (ace/'status.json').exists() else {}
                 if process.returncode or status.get('state')!='done':
                     if status.get('state')=='error':raise RuntimeError(status.get('message') or 'El motor no pudo generar la propuesta.')
                     code=f'0x{process.returncode&0xffffffff:08X}' if process.returncode else 'sin resultado'
@@ -68,7 +68,7 @@ def run(folder):
                 target.replace(file);layer['duration']=actual
         manifest={'format':'SALMOS_PRODUCTION_LAYERS','version':1,'style':request.get('style',''),
                   'duration':actual,'layers':layers,'mode':mode,'bpm':request.get('bpm')}
-        (folder/'layers.json').write_text(json.dumps(manifest,ensure_ascii=False))
+        (folder/'layers.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
         finish({'state':'done','message':'Propuesta lista en capas. Todavía no está guardada como prueba.','progress':1,'manifest':manifest})
     except Exception as error:
         traceback.print_exc();finish({'state':'error','message':str(error)[:600],'progress':0});return 1

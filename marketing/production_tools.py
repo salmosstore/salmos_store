@@ -35,7 +35,7 @@ def prepared(data):
     if not python_path(data).is_file() or not marker.is_file():
         return False
     try:
-        saved = json.loads(marker.read_text())
+        saved = json.loads(marker.read_text(encoding='utf-8'))
         return saved.get('model') == MODEL and all(Path(path).is_file() for path in saved['weights'])
     except (OSError, ValueError, KeyError):
         return False
@@ -73,7 +73,7 @@ def prepare_model(directory):
     files = [str(p.resolve()) for p in (directory / 'torch').rglob('*.th')]
     if not files:
         raise RuntimeError('Falta descargar el modelo para separar instrumentos.')
-    (directory / 'prepared.json').write_text(json.dumps({'model': MODEL, 'weights': files}))
+    (directory / 'prepared.json').write_text(json.dumps({'model': MODEL, 'weights': files}),encoding='utf-8')
 
 
 def duration(path):
@@ -244,7 +244,7 @@ def render_project(project, folder, output):
                        f"apad,atrim=duration={project['duration']:.9f},{atempo(project.get('speed',1))},"
                        f"volume={project.get('volume',1):.9f},alimiter=level_in=1:level_out=1:limit=.98:level=0:latency=1,"
                        f"apad,atrim=end_sample={round(RATE*project['duration']/project.get('speed',1))}[out]")
-        graph = folder / 'mezcla-filtros.txt';graph.write_text(';\n'.join(filters))
+        graph = folder / 'mezcla-filtros.txt';graph.write_text(';\n'.join(filters),encoding='utf-8')
         ffmpeg(ffmpeg_path(), *args, '-filter_complex_script', graph, '-map', '[out]',
                '-ar', str(RATE), '-ac', '2', '-c:a', 'pcm_s24le', output)
     else:

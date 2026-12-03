@@ -5,10 +5,10 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.14';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.15';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
-  const songApiVersion=19;
+  const songApiVersion=20;
   const connectionAttempts=2;
   const lyricWords=text=>(text||'').replace(/\[[^\]\n]*\]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
   const trackLyrics=track=>track.request?.lyrics??track.lyrics??'';
@@ -23,15 +23,18 @@
   }
   function uploadRoots(tracks){
     const byId=new Map(tracks.map(track=>[String(track.id),track])),roots=new Map();
+    const declared=track=>/\byo suelto la tristeza y suelto el enojo\b/.test([track.name,track.lyrics,track.request?.name,track.request?.lyrics].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' '));
+    const declaredSource=tracks.filter(declared).sort((a,b)=>Number(a.createdAt||0)-Number(b.createdAt||0))[0],declaredRoot=declaredSource?.request?.uploadRootId||declaredSource?.id;
     function root(track,seen=new Set()){
       const id=String(track.id),r=track.request||{};if(roots.has(id))return roots.get(id);if(seen.has(id))return null;seen.add(id);
       const explicit=r.uploadRootId||track.uploadRootId;
       if(explicit||track.uploadKind||r.uploadKind||r.origin==='uploaded'||track.origin==='uploaded'){const found=String(explicit||r.originalSourceId||id);roots.set(id,found);return found;}
-      const parentIds=[r.parentId,r.versionOf,r.reference?.id,r.originalSourceId,track.originalSourceId].filter(Boolean).map(String);
+      const ref=r.reference||track.reference||{};const parentIds=[r.parentId,r.versionOf,ref.id,r.referenceId,r.sourceTrackId,r.sourceId,r.originalSourceId,track.originalSourceId,track.parentId].filter(Boolean).map(String);
       for(const parentId of parentIds){const parent=byId.get(parentId);if(!parent)continue;const found=root(parent,new Set(seen));if(found){roots.set(id,found);return found;}}
       const knownAIParent=parentIds.some(parentId=>{const p=byId.get(parentId);return p&&!p.uploadKind&&!p.request?.uploadRootId&&!p.request?.voiceOnly&&!p.request?.recordedVoice&&p.request?.origin!=='uploaded';});
-      const legacyUpload=r.recordedVoice||r.reference?.uploaded||r.cleanupSource||r.voiceOnly&&!knownAIParent;
-      if(legacyUpload){const found=String(r.reference?.uploaded?r.reference.id:parentIds[0]||id);roots.set(id,found);return found;}
+      const declaredUpload=declared(track);
+      const legacyUpload=declaredUpload||r.recordedVoice||ref.uploaded||['uploaded','upload','recording','recorded','file'].includes(ref.kind||ref.type)||r.cleanupSource||r.uploadedAudio||r.audioSource==='upload'||r.voiceOnly&&!knownAIParent;
+      if(legacyUpload){const found=String(ref.uploaded&&ref.id?ref.id:declaredUpload?declaredRoot:parentIds[0]||id);roots.set(id,found);return found;}
       return null;
     }
     tracks.forEach(track=>root(track));return roots;
@@ -218,10 +221,10 @@
     if(row?.getClientRects().length)row.scrollIntoView({block:'nearest'});
   }
 
-  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,empty,busy=false}){
+  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,classify,empty,busy=false}){
     const expanded=new Set([...host.querySelectorAll('.song-group:has(details[open])')].map(group=>group.dataset.songGroup));
     const fragment=document.createDocumentFragment();
-    const visible=tracks.filter(t=>!t.request?.recordedVoice||t.request.saved||t.saved20),roots=uploadRoots(tracks);
+    const visible=tracks.filter(t=>uploadGrouping||!t.request?.recordedVoice||t.request.saved||t.saved20),roots=uploadRoots(tracks);
     const groups=(uploadGrouping?uploadGroups(visible,roots):groupSongs(visible)).filter(group=>!filter||(group.rootId?group.tracks.some(track=>filter.includes({lyrics:trackLyrics(track)})):filter.includes(group)));
     for(const group of groups){
       const card=document.createElement('article');
@@ -242,7 +245,7 @@
           genre||(request.parentId?'Versión editada':group.lyrics?'Canción':'Audio');
         meta.textContent=[origin,request.instrumental?'Instrumental':'',request.reference?'Sobre '+request.reference.name:'',
           track.duration>0?durationText(track.duration):''].filter(Boolean).join(' · ');
-        if(group.rootId){meta.textContent=(String(track.id)===group.rootId?'Original subido':'Versión')+' · '+meta.textContent;}
+        if(group.rootId){meta.textContent=(String(track.id)===group.rootId&&(track.uploadKind||request.uploadKind)?'Original subido':'Versión')+' · '+meta.textContent;}
         heading.append(title,marker);if(request.trialIndex){const trial=document.createElement('small');trial.className='song-trial-badge';trial.textContent='Prueba '+request.trialIndex;heading.append(trial);}description.append(heading,meta);
         if(group.rootId&&trackLyrics(track))appendLyrics(description,trackLyrics(track));
         if(['review','unchecked'].includes(track.lyricsCheck?.status)){
@@ -261,6 +264,7 @@
         }
         if(use){const button=document.createElement('button');button.type='button';button.textContent=String(track.id)===String(selected)?'✓ Usada en el reel':'Usar en el reel';button.onclick=()=>use(track);actions.append(button);}
         if(variant)songVersionButtons(actions,track,variant);
+        if(classify&&!uploadGrouping){const b=document.createElement('button');b.type='button';b.textContent='Mover a Audios + IA';b.onclick=()=>classify(track);actions.append(b);}
         for(const button of actions.children)button.disabled=busy;
         row.append(description,actions);card.append(row);
       }
@@ -598,7 +602,7 @@
   }
   function install({host,helperFetch,readTrack,initiator,dbAction,tools,genres,refreshSongs,hiddenSongs,pause,onMarketing}){
     const dialog=document.createElement('section');dialog.id='audioOnlyStudio';
-    dialog.innerHTML=`<div class="song-gallery-heading"><div class="song-origin-tabs" role="tablist" aria-label="Origen de las canciones"><button data-origin="generated" role="tab" aria-selected="true">Canciones creadas</button><button data-origin="uploaded" role="tab" aria-selected="false">Audios subidos</button></div>
+    dialog.innerHTML=`<div class="song-gallery-heading"><div class="song-origin-tabs" role="tablist" aria-label="Origen de las canciones"><button data-origin="generated" role="tab" aria-selected="true">IA</button><button data-origin="uploaded" role="tab" aria-selected="false">Audios + IA</button></div>
         <button data-upload>Subir audio</button>
         <button data-back-gallery hidden>‹ Volver a canciones</button>
       </div>
@@ -938,7 +942,7 @@
         }),
         edit:t=>action('Abriendo el audio…',async()=>{await editTrack(t);say('');}),
         download:track=>openSongDownload(track,{helperFetch,readTrack,tools}),
-        variant:(track,sameBeat)=>action('Abriendo una nueva versión…',()=>openVariant(track,sameBeat))});
+        classify:track=>action('Moviendo el audio…',async()=>{const root=uploadRoots([...libraryEntries.values()]).get(String(track.id))||String(track.id),request={...track.request,uploadRootId:root,origin:'uploaded'};await saveOriginal({...track,request},track.name,{uploadRootId:root,origin:'uploaded'});originTab='uploaded';for(const b of dialog.querySelectorAll('[data-origin]'))b.setAttribute('aria-selected',String(b.dataset.origin===originTab));await library();}),variant:(track,sameBeat)=>action('Abriendo una nueva versión…',()=>openVariant(track,sameBeat))});
     }
     async function saveOriginal(t,name,extra={}){
       if(t.uploadKind){await saveUpload({...t,name});return;}
@@ -1007,7 +1011,7 @@
       async function produce({mode,blob,style,instrument,bpm,events,report}){
         productionCancelled=false;
         const status=await connect();
-        if(status.songApi<19||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
+        if(status.songApi<20||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
         const id=newId();productionJobs.add(id);
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
@@ -1019,7 +1023,7 @@
           result=await api('/production/jobs/'+id,{cache:'no-store'},12000);
         }
         if(productionCancelled||result.state==='cancelled')throw Error('Producción cancelada.');
-        if(result.state!=='done')throw Error(result.message||'No se pudo preparar la propuesta. El original sigue disponible.');
+        if(result.state!=='done'){const error=Error(result.message||'No se pudo preparar la propuesta. El original sigue disponible.');error.productionId=id;throw error;}
         result={...result,...result.manifest};
         const layers=[];
         for(const layer of result.layers||[]){
@@ -1039,8 +1043,8 @@
       }
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         trialGroup:group,nextTrialIndex,
-        productionReadiness(){const data=initiator.data,ready=data?.songApi>=19&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {download:!data||data.songApi<19||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!data||data.songApi<19?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
-        onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
+        productionReadiness(){const data=initiator.data,ready=data?.songApi>=20&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {download:!data||data.songApi<20||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!data||data.songApi<20?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
+        onReadProductionLog:id=>api('/production/logs/'+id,{cache:'no-store'}),onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
         onRenderProduction:async archive=>(await request('/production/mix',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive},180000)).blob(),
         loadProduction:async()=>{
           const local=await dbAction('assets','readonly',s=>s.get(source.id));
@@ -1138,9 +1142,9 @@
           await storeMetadata({...source.request,galleryStyle:style});
         },
         voiceReadiness(){
-          const data=initiator.data,ready=data?.songApi>=19&&data.setup?.state==='ready'&&!data.voiceStage&&!data.externalBusy&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';
-          return {ready:!!ready,canClean:!!ready,download:!data||data.songApi<19,
-            help:!data?'Abrí el iniciador.':data.songApi<19?'Actualizá y abrí el iniciador.':data.setup?.state!=='ready'?'Esperá a que el iniciador diga SALMOS listo.':data.voiceStage||data.productionJob?.message||''};
+          const data=initiator.data,ready=data?.songApi>=20&&data.setup?.state==='ready'&&!data.voiceStage&&!data.externalBusy&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';
+          return {ready:!!ready,canClean:!!ready,download:!data||data.songApi<20,
+            help:!data?'Abrí el iniciador.':data.songApi<20?'Actualizá y abrí el iniciador.':data.setup?.state!=='ready'?'Esperá a que el iniciador diga SALMOS listo.':data.voiceStage||data.productionJob?.message||''};
         },
         watchVoice(listener){
           const viewer=Symbol('voice-editor'),stop=initiator.subscribe(listener);

@@ -89,7 +89,7 @@
     const upload=node('label','production-upload','Subir base rítmica'),file=node('input');file.type='file';file.accept='audio/*';upload.append(file);
     const intro=node('p','production-intro','La voz es una capa independiente. Elegí un género para crear una banda; después podés editar cada instrumento y cada franja.');
     const creation=node('div','production-create-row');creation.append(styleField,generate,separate,upload);commands.append(intro,creation,description);body.append(commands);
-    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.14';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
+    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.15';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
     styleSelect.onchange=()=>{remember();project.style=styleSelect.value;description.textContent=U.genreDescription(project.style);changed(false);};
     const center=node('div','production-center'),timeline=node('section','production-timeline'),ruler=node('div','production-ruler'),tracks=node('div','production-tracks'),reel=node('aside','production-reel-preview'),reelCanvas=node('canvas');
     reel.append(node('h3','','Vista previa del reel'),reelCanvas);reel.hidden=!options.reel;timeline.append(ruler,tracks);center.append(timeline,reel);body.append(center);markers=U.rangeHandles(timeline,{range,getDuration:()=>project.duration,onChange:()=>{player.stop();selected.clear();drawSelection();transport.sync();}});
@@ -159,7 +159,7 @@
         for(const stem of result.layers){const id=await addSource(stem.blob,stem.name);if(stem.beats)project.sources[id].beats=stem.beats;const layer=layerFor(id,stem.name,stem.kind,stem.origin||'ai-separated');if(mode==='generate'&&stem.kind!=='voice')layer.volume=.5;if(stem.kind==='voice')project.cleanSource=id;project.layers.push(layer);}
         if(!project.cleanSource)project.cleanSource=project.layers.find(layer=>layer.kind==='voice')?.sourceId;
         activeLayerId=project.layers.find(layer=>layer.kind!=='voice')?.id||project.layers[0]?.id;selected.clear();project.bpm=result.bpm||project.bpm;changed();ui.message('Propuesta lista. Escuchala y editá sus capas; se guarda sólo cuando tocás Guardar prueba.');
-      }catch(error){if(!closed&&token===generation)ui.message(error.message);}finally{if(!closed&&token===generation){busy=false;syncTools();}}
+      }catch(error){if(!closed&&token===generation){ui.message(error.message);if(error.productionId&&options.onReadProductionLog){let detail=body.querySelector('.production-error515');if(!detail){detail=node('details','production-error515');detail.append(node('summary','','Detalle del motor'),node('pre'));commands.after(detail);}detail.open=true;try{const logs=await options.onReadProductionLog(error.productionId);detail.querySelector('pre').textContent=logs.text||'El motor no escribió detalles.';}catch(e){detail.querySelector('pre').textContent=e.message;}}}}finally{if(!closed&&token===generation){busy=false;syncTools();}}
     }
     async function addFollowing(){if(busy)return;const layer=project.layers.find(row=>row.id===reference.value);if(!layer)return;busy=true;syncTools();player.stop();
       try{ui.message('Leyendo los tiempos de '+layer.name+'…');const only=clone(project);only.layers=[clone(layer)];only.volume=1;only.speed=1;const archive=await packProject(only,assets),blob=await options.onRenderProduction(archive);
