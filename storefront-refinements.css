@@ -201,7 +201,7 @@ html body.storefront::before{background-image:linear-gradient(rgba(0,0,0,.12),rg
 .custom-quote-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:5px 0}
 .custom-quote-saving{color:var(--gold-2)}
 .custom-dtf-estimate>small{display:block;margin-top:8px}
-.wholesale-view #storeHome,.wholesale-view #catalogHeading,.wholesale-view #productos,.wholesale-view #porPedido,.wholesale-view #storeServices,.wholesale-view .home-buying,.wholesale-view .home-trust-strip,.wholesale-view #categoryBar{display:none!important}
+.wholesale-view #platesSection515,.wholesale-view #storeHome,.wholesale-view #catalogHeading,.wholesale-view #productos,.wholesale-view #porPedido,.wholesale-view #storeServices,.wholesale-view .home-buying,.wholesale-view .home-trust-strip,.wholesale-view #categoryBar{display:none!important}
 .wholesale-catalog{padding:20px 0 95px}
 .wholesale-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .wholesale-heading h1{font-size:1.9rem;margin:4px 0}

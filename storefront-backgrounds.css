@@ -30,6 +30,6 @@ dialog.storefront-background-upload::backdrop{background:#0009}
 .storefront-page-offer h2{margin:0;font:600 clamp(.95rem,2vw,1.12rem)/1.2 Georgia,serif}
 .storefront-page-offer p{margin:4px 0 0;color:var(--muted);font-size:.82rem}
 .storefront-page-offer .btn{flex:none;font-size:.78rem}
-body:not(.store-home-view) .storefront-page-offer,.store-order-editing .storefront-page-offer{display:none}
+body:not(.store-home-view):not(.wholesale-view) .storefront-page-offer,.store-order-editing .storefront-page-offer{display:none}
 @media(max-width:650px){.visual-background-grid{grid-template-columns:1fr}.storefront-page-offer{align-items:flex-start;flex-direction:column;gap:8px}}
 
