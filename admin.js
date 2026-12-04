@@ -489,23 +489,32 @@
 
   function productInventoryTabs(){
     const purchased=state.productInventoryView==='purchased';
-    return `<div class="product-inventory-tabs" aria-label="Inventario">
-      <button type="button" class="btn ${purchased?'btn-ghost':'btn-primary'}" data-product-inventory="finished" aria-pressed="${!purchased}">Hechos en Producción</button>
-      <button type="button" class="btn ${purchased?'btn-primary':'btn-ghost'}" data-product-inventory="purchased" aria-pressed="${purchased}">Materia prima comprada</button>
+    return `<div class="product-inventory-tabs" role="group" aria-label="Inventario">
+      <button type="button" class="btn ${purchased?'btn-ghost':'btn-primary'}" data-product-inventory="finished" aria-pressed="${!purchased}" aria-label="Hechos en Producción" title="Hechos en Producción"><i class="fa-solid fa-ranking-star" aria-hidden="true"></i><span>Hechos en Producción</span></button>
+      <button type="button" class="btn ${purchased?'btn-primary':'btn-ghost'}" data-product-inventory="purchased" aria-pressed="${purchased}" aria-label="Materia prima comprada" title="Materia prima comprada"><i class="fa-solid fa-shirt" aria-hidden="true"></i><span>Materia prima comprada</span></button>
     </div>`;
   }
   function productInventoryControls(toolbar){
-    return `<section class="product-inventory-controls" aria-label="Controles de inventario">${productInventoryTabs()}${toolbar}</section>`;
+    return `<section class="product-inventory-controls" aria-label="Controles de inventario">${toolbar}</section>`;
   }
+  const inventoryMobileLayout=matchMedia('(max-width:760px)');
   function inventoryStockToolbar(search,f,fields,colors,sorts,groupBy,groups,extraFilters='',actions=''){
     const options=(choices,current)=>choices.map(([value,label])=>
       `<option value="${escapeHtml(value)}" ${current===value?'selected':''}>${escapeHtml(label)}</option>`).join('');
+    const sorting=`<div class="product-view-controls">
+      <label>Ordenar<select class="select" id="stockSort">${options(sorts,f.sort)}</select></label>
+      <label>Agrupar<select class="select" id="productGroupBy">${options(groups,groupBy)}</select></label>
+    </div>`;
+    const mobile=inventoryMobileLayout.matches;
     return `<div class="unified-product-toolbar">
-      <details class="inventory-search"><summary class="icon-btn" title="Buscar" aria-label="Buscar"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></summary><div class="inventory-search-popover">${search}</div></details>
+      <div class="inventory-toolbar-actions">${productInventoryTabs()}${actions}</div>
       <div id="productStockSummary" class="product-stock-summary"></div>
       <div class="inventory-toolbar-controls">
-      <details class="product-filter-menu"><summary class="btn btn-ghost">Filtrar</summary>
-        <div class="product-filter-fields">${fields.map(([attribute,key,label,choices])=>
+      <details class="product-filter-menu"><summary class="btn btn-ghost" title="Filtrar, agrupar y ordenar" aria-label="Filtrar, agrupar y ordenar"><i class="fa-solid fa-arrow-down-a-z" aria-hidden="true"></i><span class="inventory-filter-label">Filtrar</span></summary>
+        <div class="product-filter-fields">
+          <header class="inventory-filter-heading"><strong>Filtros</strong><button class="icon-btn" type="button" data-close-inventory-filters aria-label="Cerrar filtros" title="Cerrar filtros">×</button></header>
+          ${mobile?sorting:''}
+          ${fields.map(([attribute,key,label,choices])=>
           `<label>${label}<select class="select" ${attribute}>${options([['','Todos'],...choices],f[key])}</select></label>`).join('')}
           <details class="product-color-menu"><summary class="btn btn-ghost">Colores <span aria-hidden="true">⌄</span></summary>
             <div>${colors.map(color=>`<button class="btn btn-ghost" type="button" data-product-global-color="${escapeHtml(color)}">${colorDetail(color)}</button>`).join('')}
@@ -514,11 +523,9 @@
           <button class="btn btn-ghost" type="button" id="clearStockFiltersBtn">Limpiar filtros</button>
         </div>
       </details>
-      <div class="product-view-controls">
-        <label>Ordenar<select class="select" id="stockSort">${options(sorts,f.sort)}</select></label>
-        <label>Agrupar<select class="select" id="productGroupBy">${options(groups,groupBy)}</select></label>
-      </div>${actions}
+      ${mobile?'':sorting}
       </div>
+      <details class="inventory-search"><summary class="icon-btn" title="Buscar" aria-label="Buscar"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></summary><div class="inventory-search-popover">${search}</div></details>
     </div>`;
   }
   function purchasedFilters(){
@@ -8819,15 +8826,38 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     document.addEventListener('dragover',e=>{if(e.target.closest?.('[data-media-key]'))e.preventDefault()});
     document.addEventListener('drop',e=>{const target=e.target.closest?.('[data-media-key]');if(!target||!state.mediaDragKey)return;e.preventDefault();const from=state.mediaItems.findIndex(x=>x.key===state.mediaDragKey),to=state.mediaItems.findIndex(x=>x.key===target.dataset.mediaKey);if(from<0||to<0||from===to)return;const [item]=state.mediaItems.splice(from,1);state.mediaItems.splice(to,0,item);renderMediaManager()});
     const inventoryHost=qs('#adminContent');
+    const inventoryMenus='.inventory-search,.product-filter-menu';
+    function closeInventoryMenu(menu,focus=false){
+      menu.open=false;
+      if(focus)qs('summary',menu)?.focus();
+    }
+    inventoryMobileLayout.addEventListener('change',({matches})=>{
+      const toolbar=qs('.product-inventory-controls .unified-product-toolbar',inventoryHost);
+      const sorting=toolbar&&qs('.product-view-controls',toolbar);
+      if(!sorting)return;
+      if(matches)qs('.inventory-filter-heading',toolbar).after(sorting);
+      else qs('.inventory-toolbar-controls',toolbar).append(sorting);
+    });
     inventoryHost.addEventListener('toggle',event=>{
-      if(event.target.matches?.('.inventory-search')&&event.target.open)qs('#adminProductSearch',event.target)?.focus();
+      const menu=event.target;
+      if(!menu.matches?.(inventoryMenus)||!menu.open)return;
+      for(const other of qsa(inventoryMenus,menu.closest('.unified-product-toolbar')))if(other!==menu)closeInventoryMenu(other);
+      if(menu.classList.contains('inventory-search'))qs('#adminProductSearch',menu)?.focus();
     },true);
+    inventoryHost.addEventListener('click',event=>{
+      const close=event.target.closest('[data-close-inventory-filters]');
+      if(close)closeInventoryMenu(close.closest('details'),true);
+    });
+    document.addEventListener('pointerdown',event=>{
+      for(const menu of qsa('.product-inventory-controls details[open]',inventoryHost)){
+        if(menu.matches(inventoryMenus)&&!menu.contains(event.target))closeInventoryMenu(menu);
+      }
+    });
     let inventorySource=null,inventoryPointer=null;
     inventoryHost.addEventListener('keydown',event=>{
-      if(event.key==='Escape'&&event.target.id==='adminProductSearch'){
-        const search=event.target.closest('details');
-        search.open=false;
-        qs('summary',search)?.focus();
+      if(event.key==='Escape'){
+        const menu=event.target.closest(inventoryMenus);
+        if(menu?.open){event.preventDefault();closeInventoryMenu(menu,true);return;}
       }
       const head=event.target.closest('[data-inventory-header]');
       if(!head||!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
