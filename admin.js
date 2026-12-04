@@ -2266,9 +2266,9 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   }
   function productionVirtualStock(){return qs('#productionStockKind')?.value==='to_stock';}
   function normalizeProductionInventory(){
-    qs('#productionStockKind').value='to_stock';
-    qs('#productionQuantity').value='1';delete qs('#productionQuantity').dataset.stockDraftKey;
-    state.productionOriginalStockKind='to_stock';state.productionStockDrafts={};state.productionPendingStart=null;
+    const stock=qs('#productionStockKind');
+    if(!['physical','to_stock'].includes(stock.value))stock.value=state.productionOriginalStockKind==='physical'?'physical':'to_stock';
+    if(!productionVirtualStock())return;
     const type=qs('#productionMaterialType').value;
     if(window.SalmosBook.isBookType(type))return;
     const primary=state.productionVirtualMaterial||state.materials.find(material=>Number(material.id)===Number(state.productionMaterialsSelected[0]?.materialId));
@@ -2869,12 +2869,14 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     catch(error){toast('No se pudo abrir el producto. '+error.message,'error');}
     finally{state.openingProductionPhoto=false;}
   }
-  function productionStockModeChanged(){return false;}
+  function productionStockModeChanged(){return !!state.productionEditingProduct&&qs('#productionStockKind').value!==state.productionOriginalStockKind;}
   function renderProductionVariantStock(){
-    const quantity=qs('#productionQuantity'),host=qs('#productionVariantStock');
-    quantity.closest('.field').hidden=true;delete quantity.dataset.stockDraftKey;
-    if(host){host.hidden=true;host.replaceChildren();}
-    qs('.production-top-grid')?.classList.add('virtual-production');
+    const quantity=qs('#productionQuantity'),host=qs('#productionVariantStock'),virtual=productionVirtualStock();
+    const variants=(state.productionEditingProduct?.variants||[]).filter(v=>v.active!==0),multiple=!virtual&&variants.length>1&&!state.productionEditingJob;
+    quantity.closest('.field').hidden=virtual||multiple;
+    qs('.production-top-grid')?.classList.toggle('virtual-production',virtual);
+    if(!host)return;host.hidden=!multiple;host.replaceChildren();
+    if(multiple){for(const variant of variants){const label=document.createElement('label'),input=document.createElement('input');label.className='field';label.append(document.createTextNode([variant.color,variant.size].filter(Boolean).join(' · ')||'Stock real'));input.className='input';input.type='number';input.min=0;input.step=1;input.dataset.productionVariantStock=variant.id;input.value=state.productionStockDrafts?.['physical:'+variant.id]??variant.physical_qty??variant.stock??0;input.oninput=()=>{state.productionStockDrafts??={};state.productionStockDrafts['physical:'+variant.id]=Number(input.value);};label.append(input);host.append(label);}}
   }
 
   function productionStockModeChange(){

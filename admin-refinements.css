@@ -1282,8 +1282,8 @@ body .purchased-material-links strong { color: inherit; font-size: 13px; }
 .sheet-match-preview > .sheet-artwork-zoom { position:absolute !important; top:6px; right:6px; z-index:2; }
 
 /* v48.3 · carga múltiple y revisión de marcas */
-#productionDialog .production-stock-field,
-#productionDialog .production-qty-field { display: none !important; }
+#productionDialog .production-stock-field { display: flex !important; }
+#productionDialog .production-qty-field[hidden] { display: none !important; }
 #sheetNewArtworkDialog.sheet-artwork-batch-dialog { width: min(1100px,96vw) !important; }
 .sheet-artwork-batch-layout { display: grid; grid-template-columns: minmax(180px,.65fr) minmax(0,1.7fr); gap: 16px; align-items: start; }
 .sheet-artwork-batch-list { display: flex; flex-direction: column; gap: 7px; max-height: 58vh; overflow-y: auto; padding: 3px; }
