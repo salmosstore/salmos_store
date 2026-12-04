@@ -122,7 +122,7 @@ def split_layers(source, folder, models, report=lambda message, progress: None):
             continue
         audio = parts[key]
         level = float(np.sqrt(np.mean(audio ** 2)))
-        if key != 'vocals' and level < max(.00012, total_rms * .003):
+        if key != 'vocals' and level < max(.0004, total_rms * .02):
             continue
         filename = key + '.flac'
         sf.write(folder / filename, audio, RATE, subtype='PCM_24', format='FLAC')
@@ -141,6 +141,38 @@ def split_layers(source, folder, models, report=lambda message, progress: None):
     report('Capas listas para escuchar y editar.', .94)
     pcm.unlink(missing_ok=True)
     return layers
+
+
+def fit_generated_layer(path,seconds,bpm):
+    """Fit an instrument without appending silent seconds to a short generation."""
+    import numpy as np
+    import soundfile as sf
+    values,rate=sf.read(path,dtype='float32',always_2d=True);target=round(seconds*rate)
+    if len(values)<target:
+        energy=np.max(np.abs(values),axis=1);active=np.flatnonzero(energy>max(.0005,float(energy.max())*.04))
+        if not len(active):return
+        end=int(active[-1])+1;start=max(int(active[0]),end-round(4*60/max(45,bpm)*rate));pattern=values[start:end]
+        if not len(pattern):return
+        values=values[:end];repeats=int(np.ceil((target-len(values))/len(pattern)));values=np.concatenate([values,np.tile(pattern,(repeats,1))])
+    sf.write(path,values[:target],rate,subtype='PCM_24',format='FLAC')
+
+def balance_generated_layers(layers,folder,voice):
+    """Set audible instrument levels against the unchanged voice, excluding bleed."""
+    import numpy as np
+    import soundfile as sf
+    values,rate=sf.read(voice,dtype='float32',always_2d=True)
+    def typical(audio,sr):
+        size=max(1,round(sr*.1));levels=np.array([np.sqrt(np.mean(audio[i:i+size]**2)) for i in range(0,len(audio),size)])
+        active=levels[levels>max(.0005,float(levels.max())*.05)]
+        return float(np.percentile(active,70)) if len(active) else 0
+    vocal=typical(values,rate);ratios={'drums':.65,'bass':.40,'guitar':.60,'other':.25};kept=[]
+    for layer in layers:
+        path=Path(folder)/layer['file'];audio,sr=sf.read(path,dtype='float32',always_2d=True);level=typical(audio,sr)
+        if level<.0005:continue
+        gain=min(8,max(.1,max(.025,vocal)*ratios.get(layer['key'],.4)/level));peak=float(np.max(np.abs(audio)))
+        gain=min(gain,.85/max(peak,1e-9));sf.write(path,audio*gain,sr,subtype='PCM_24',format='FLAC')
+        layer.update(gainApplied=round(gain,5),rms=round(float(np.sqrt(np.mean((audio*gain)**2))),7));kept.append(layer)
+    return kept
 
 
 def unpack_project(payload, folder):

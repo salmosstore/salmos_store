@@ -55,11 +55,11 @@
       const p=this.getProject(),speed=p.speed||1;this.head=this.start+(this.ctx.currentTime-this.clock)*speed;
       if(this.head>=Math.min(p.duration,this.until)){this.head=Math.min(p.duration,this.until);this.stop();return;}
       const active=new Set();
-      for(const layer of p.layers){if(layer.muted||this.onlyVoice&&layer.kind!=='voice'||this.layerId&&layer.id!==this.layerId)continue;
-        for(const clip of layer.clips){const end=clipEnd(layer,clip);if(clip.muted||this.head<clip.start||this.head>=end)continue;active.add(clip.id);
-          let entry=this.entries.get(clip.id);
+      for(const layer of p.layers){if(layer.muted&&!this.layerId&&!p.soloLayerId||this.onlyVoice&&layer.kind!=='voice'||this.layerId&&layer.id!==this.layerId||!this.layerId&&p.soloLayerId&&layer.id!==p.soloLayerId)continue;
+        for(const clip of layer.clips){const end=clipEnd(layer,clip);if(clip.muted||this.head<clip.start||this.head>=end)continue;if(active.has(layer.id))continue;active.add(layer.id);
+          let entry=this.entries.get(layer.id);
           if(!entry){const asset=this.assets.get(layer.sourceId);if(!asset)continue;let url=this.urls.get(layer.sourceId);if(!url){url=URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob);this.urls.set(layer.sourceId,url);}
-            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain,pending:false};this.entries.set(clip.id,entry);}
+            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain,pending:false};this.entries.set(layer.id,entry);}
           const rate=(layer.rate||1)*(clip.rate||1),position=clip.in+(this.head-clip.start)*rate;
           entry.audio.playbackRate=clamp(rate*speed,.0625,16);entry.audio.preservesPitch=true;
           if(!entry.audio.seeking&&Math.abs(entry.audio.currentTime-position)>.12)try{entry.audio.currentTime=position;}catch{}
@@ -83,10 +83,10 @@
     function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing?'Ⅱ Pausar':'▶ Escuchar';start.setValue(range.start);end.setValue(range.end);onHead(head);}
     return {element:root,sync,start,end,range};
   }
-  function rangeHandles(host,{range,getDuration,onChange=()=>{}}){
+  function rangeHandles(host,{range,getDuration,onChange=()=>{},onCommit=()=>{}}){
     const rail=node('div','audio-if-markers'),start=button('I',null,'audio-if-handle audio-if-start'),end=button('F',null,'audio-if-handle audio-if-end');start.setAttribute('aria-label','Arrastrar inicio I');end.setAttribute('aria-label','Arrastrar final F');rail.append(start,end);host.append(rail);
     function sync(){const total=getDuration()||1;start.style.left=range.start/total*100+'%';end.style.left=range.end/total*100+'%';start.title='Inicio · '+time(range.start);end.title='Final · '+time(range.end);}
-    for(const [handle,key]of [[start,'start'],[end,'end']]){handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const rect=rail.getBoundingClientRect();handle.setPointerCapture(e.pointerId);const move=event=>{const value=clamp((event.clientX-rect.left)/Math.max(1,rect.width)*getDuration(),0,getDuration());range[key]=key==='start'?Math.min(value,range.end-.02):Math.max(value,range.start+.02);sync();onChange();};handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;};};handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const step=(e.shiftKey?1:.1)*(e.key==='ArrowLeft'?-1:1),value=range[key]+step;range[key]=key==='start'?clamp(value,0,range.end-.02):clamp(value,range.start+.02,getDuration());sync();onChange();};}
+    for(const [handle,key]of [[start,'start'],[end,'end']]){handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const rect=rail.getBoundingClientRect();handle.setPointerCapture(e.pointerId);const move=event=>{const value=clamp((event.clientX-rect.left)/Math.max(1,rect.width)*getDuration(),0,getDuration());range[key]=key==='start'?Math.min(value,range.end-.02):Math.max(value,range.start+.02);sync();onChange();};handle.onpointermove=move;handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;onCommit(key);};};handle.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const step=(e.shiftKey?1:.1)*(e.key==='ArrowLeft'?-1:1),value=range[key]+step;range[key]=key==='start'?clamp(value,0,range.end-.02):clamp(value,range.start+.02,getDuration());sync();onChange();onCommit(key);};}
     sync();return {element:rail,sync};
   }
   function confirmChoices(title,message,choices){

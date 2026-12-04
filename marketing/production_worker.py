@@ -13,7 +13,7 @@ if sys.platform=='win32':
     import ctypes
     ctypes.windll.kernel32.SetErrorMode(0x0001|0x0002)
 faulthandler.enable()
-from production_tools import split_layers, follow_layer, duration, ffmpeg, ffmpeg_path
+from production_tools import split_layers, follow_layer, duration, ffmpeg, ffmpeg_path, balance_generated_layers, fit_generated_layer
 
 
 def run(folder):
@@ -35,10 +35,13 @@ def run(folder):
             if mode=='generate':
                 root=Path(request['aceRoot']);ace=folder/'ace';ace.mkdir()
                 shutil.copyfile(source,ace/'referencia.wav')
+                from accompaniment import analyse
+                timing=analyse(source,folder/'analisis-voz.wav',ffmpeg_path(),bpm=request.get('bpm'))
+                request['bpm']=timing['bpm']
                 payload={'name':'Propuesta de instrumentos','caption':request['caption'],
                          'lyrics':'','instrumental':True,'voice':'auto','duration':max(10,actual),
                          'reference':{'uploaded':True,'kind':'production'},'referenceDuration':actual,
-                         'productionInstrumental':True,'bpm':request.get('bpm'),'seed':-1,
+                         'productionInstrumental':True,'productionTask':'complete','bpm':request.get('bpm'),'seed':-1,
                          'style':request.get('style','rock'),'saved':False}
                 (ace/'request.json').write_text(json.dumps(payload),encoding='utf-8')
                 env={**os.environ,'SALMOS_EDITOR_PYTHON':sys.executable,'PYTHONPATH':str(root),'PYTHONUTF8':'1'}
@@ -62,10 +65,11 @@ def run(folder):
                 # clean voice remains an independent, unchanged client-side layer.
                 layers=[layer for layer in layers if layer['kind']!='voice']
             if not layers:raise RuntimeError('No se distinguieron instrumentos en el resultado. Tu audio se conservó.')
-            for layer in layers:
-                file=folder/layer['file'];target=folder/('fit-'+layer['file'])
-                ffmpeg(ffmpeg_path(),'-i',file,'-af',f'apad,atrim=duration={actual}', '-ar','44100','-c:a','flac',target)
-                target.replace(file);layer['duration']=actual
+            if mode=='generate':
+                for layer in layers:fit_generated_layer(folder/layer['file'],actual,request.get('bpm') or 120)
+                layers=balance_generated_layers(layers,folder,folder/'input.wav')
+                if not layers:raise RuntimeError('El resultado no contiene instrumentos audibles. No se guardó una prueba vacía; tu voz está intacta.')
+            for layer in layers:layer['duration']=actual
         manifest={'format':'SALMOS_PRODUCTION_LAYERS','version':1,'style':request.get('style',''),
                   'duration':actual,'layers':layers,'mode':mode,'bpm':request.get('bpm')}
         (folder/'layers.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')

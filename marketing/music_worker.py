@@ -18,9 +18,33 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 21
+SONG_API = 22
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
+
+
+PRODUCTION_MODEL = 'acestep-v15-base'
+
+def generation_plan(request):
+    """Completion is a base-model task; turbo cover is not an accompaniment task."""
+    if request.get('productionTask') == 'complete':
+        return {'model':PRODUCTION_MODEL,'task_type':'complete','inference_steps':50,'guidance_scale':7.0,'shift':1.0,
+                'instruction':'Complete the input track with drums, bass, guitar:'}
+    return {'model':MODEL,'inference_steps':8,'guidance_scale':1.0,'shift':3.0}
+
+def prepare_production_checkpoint(root,report):
+    target=Path(root)/'checkpoints'/PRODUCTION_MODEL
+    if (target/'config.json').is_file() and any(target.glob('*.safetensors')):return
+    report('Preparando por primera vez el modelo de acompañamiento (aprox. 4,8 GB)…')
+    from huggingface_hub import snapshot_download
+    snapshot_download(repo_id='ACE-Step/'+PRODUCTION_MODEL,local_dir=str(target))
+    if not (target/'config.json').is_file() or not any(target.glob('*.safetensors')):
+        raise RuntimeError('No terminó la descarga del modelo de acompañamiento. Podés reanudarla con Generar propuesta.')
+
+def production_device(memory_gb):
+    # Base + classifier-free guidance exceeds the safe working set of a 6GB card.
+    # CPU avoids reviving the native CUDA offload crash; no install is replaced.
+    return 'cuda' if memory_gb>=10 else 'cpu'
 
 
 def service_settings(request, platform=sys.platform):
@@ -273,10 +297,18 @@ def run(root, folder):
         llm = LLMHandler()
         handler = AceStepHandler()
         child_error_mode()
+        plan=generation_plan(request)
         options=service_settings(request)
+        if request.get('productionTask')=='complete':
+            prepare_production_checkpoint(root,lambda message:status('running',message,.09))
+            import torch
+            memory=torch.cuda.get_device_properties(0).total_memory/1024**3 if torch.cuda.is_available() else 0
+            device=production_device(memory)
+            options.update(device=device,compile_model=False,quantization=None,offload_to_cpu=device!='cpu',offload_dit_to_cpu=False)
+            status('running','Preparando acompañamiento con el modelo base'+(' en CPU para la memoria de tu equipo…' if device=='cpu' else '…'),.10)
         print('[SALMOS] songApi='+str(SONG_API)+' production='+str(bool(request.get('productionInstrumental')))+' settings='+json.dumps(options),flush=True)
         if not options['compile_model']:os.environ['TORCH_COMPILE_DISABLE']='1'
-        message, ok = handler.initialize_service(project_root=str(root), config_path=MODEL,**options)
+        message, ok = handler.initialize_service(project_root=str(root), config_path=plan['model'],**options)
         if not ok:
             raise RuntimeError(str(message))
         reference = folder / 'referencia.wav'
@@ -289,12 +321,12 @@ def run(root, folder):
             if not recorded_voice and request['duration'] > request.get('referenceDuration', request['duration']):
                 status('running', 'Ampliando el ritmo para que entre toda la letra…', .12)
                 extend_reference(reference, request['duration'])
-            task = {'task_type': 'cover', 'src_audio': str(reference), 'audio_cover_strength': .85 if request.get('productionInstrumental') else .72}
+            task = {'task_type':'complete','src_audio':str(reference),'instruction':plan['instruction']} if request.get('productionTask')=='complete' else {'task_type':'cover','src_audio':str(reference),'audio_cover_strength':.72}
         prompt = {**request, 'instrumental': instrumental}
         seed = request['seed']
         inputs = {'caption': song_caption(prompt), 'lyrics': song_lyrics(prompt),
                   'instrumental': instrumental, 'vocal_language': 'es', 'duration': request['duration'],
-                  'inference_steps': 8, 'guidance_scale': 1.0, 'shift': 3.0, 'infer_method': 'ode',
+                  'inference_steps':plan['inference_steps'],'guidance_scale':plan['guidance_scale'],'shift':plan['shift'],'infer_method':'ode',
                   'thinking': False, 'use_cot_metas': False, 'use_cot_caption': False,
                   'use_cot_lyrics': False, 'use_cot_language': False, 'seed': seed}
         # Preserve the original text-to-song defaults. Tempo is explicit for a backing
@@ -303,7 +335,7 @@ def run(root, folder):
             inputs['bpm'] = request.get('bpm')
         if sys.platform=='win32' and request.get('productionInstrumental'):
             from stable_vae515 import install_cpu_vae
-            status('running','Procesando la referencia con VAE en CPU y el motor musical en GPU…',.13)
+            status('running','Procesando la referencia con VAE en CPU y el motor musical en '+str(options['device']).upper()+'…',.13)
             install_cpu_vae(handler,lambda line:print(line,flush=True))
         params = GenerationParams(**inputs, **task)
         config = GenerationConfig(batch_size=1, allow_lm_batch=False, audio_format='wav',
@@ -324,7 +356,7 @@ def run(root, folder):
         duration = quality['duration']
         problem = audio_problem(quality, request['duration'])
         diagnostic = {**(candidate.get('params') or {}), 'salmos': {
-            'songApi': SONG_API, 'model': MODEL, 'inferenceSha256': engine_fingerprint(root),
+            'songApi': SONG_API, 'model':plan['model'],'inferenceSha256': engine_fingerprint(root),
             'input': {**inputs, **task}, 'audio': quality}}
         (folder / 'resultado.json').write_text(json.dumps(diagnostic, ensure_ascii=False, default=str), encoding='utf-8')
         if problem:

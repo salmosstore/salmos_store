@@ -116,7 +116,7 @@ def state(job_id=None):
                 'transcription': importlib.util.find_spec('faster_whisper') is not None,
                 'transcriptionStage': TRANSCRIPTION_STAGE, 'voiceStage': VOICE_STAGE, 'job': status,
                 'backingReady': (ROOT / 'instrumentos.zip').is_file(),
-                'productionReady':production_tools.prepared(DATA),'productionJob':production_bridge.status(sys.modules[__name__])}
+                'productionModelReady':bool(root and (root/'checkpoints'/'acestep-v15-base'/'config.json').is_file()),'productionReady':production_tools.prepared(DATA),'productionJob':production_bridge.status(sys.modules[__name__])}
 
 
 def validate_request(data):
