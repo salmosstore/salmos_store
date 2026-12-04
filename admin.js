@@ -55,10 +55,7 @@
     }
     desktop.addEventListener('change',sync);
     const text=qs('#adminDailyPassageText');text.setAttribute('role','button');text.setAttribute('aria-label','Abrir el pasaje en grande');
-    const openPassage=()=>window.SalmosAdminMedia.openPassage(figure.dataset.passageText,figure.dataset.passageReference,{savePlate:(file,metadata)=>window.SalmosPlacas.save(file,metadata,{api}),loadBackgrounds:async()=>{
-      const assets=state.designAssets.length?state.designAssets:(await api('/api/admin/design-assets')).items||[];
-      return assets.filter(asset=>asset.scope!=='clients'&&asset.kind!=='sheet'&&!Number(asset.hidden)&&(!asset.mime_type||asset.mime_type.startsWith('image/'))).map(asset=>({id:'design-'+asset.id,name:asset.name||asset.file_name||'Diseño SALMOS',thumb:designThumbnailUrl(asset),src:apiUrl('/api/admin/design-assets/'+Number(asset.id)+'/file')}));
-    }});
+    const openPassage=()=>openEditablePassage(figure.dataset.passageText,figure.dataset.passageReference);
     text.addEventListener('click',openPassage);
     text.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();openPassage();}});
     qsa('[data-daily-passage-step]',figure).forEach(button=>button.addEventListener('click',()=>{if(!passages?.length)return;if(selectionDay!==today())render();manualOffset+=Number(button.dataset.dailyPassageStep);render();}));
@@ -5597,9 +5594,18 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function paintFlyerGallery(query=state.flyerSearch||''){
     state.flyerSearch=query;const host=qs('#flyerAdminGallery');if(!host)return;const normalized=String(query).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');const items=(state.flyers||[]).filter(f=>[JSON.stringify(f),Number(f.public)?'público':'interno'].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').includes(normalized));host.innerHTML=items.map(flyerGalleryCard).join('')||'<div class="empty-state"><strong>Sin flyers en esta búsqueda.</strong></div>';const count=qs('#flyerGalleryCount');if(count)count.textContent=`${items.length} de ${state.flyers.length}`;
   }
+  function openEditablePassage(text,reference,options={}){
+    return window.SalmosAdminMedia.openPassage(text,reference,{...options,
+      resolveDesign:id=>/^design-\d+$/.test(id)?apiUrl('/api/admin/design-assets/'+id.slice(7)+'/file'):null,
+      savePlate:(file,metadata,media)=>window.SalmosPlacas.save(file,metadata,{api,media,parent:options.parent}),
+      loadBackgrounds:async()=>{
+      const assets=state.designAssets.length?state.designAssets:(await api('/api/admin/design-assets')).items||[];
+      return assets.filter(asset=>asset.scope!=='clients'&&asset.kind!=='sheet'&&!Number(asset.hidden)&&(!asset.mime_type||asset.mime_type.startsWith('image/'))).map(asset=>({id:'design-'+asset.id,name:asset.name||asset.file_name||'Diseño SALMOS',thumb:designThumbnailUrl(asset),src:apiUrl('/api/admin/design-assets/'+Number(asset.id)+'/file')}));
+        }});
+  }
   async function renderFlyers(tab=state.flyerTab||'flyers'){
     state.flyerTab=tab;
-    if(tab==='placas'){const host=qs('#adminContent');host.innerHTML='<div class="flyer-section-tabs"><button type="button" data-flyer-tab="flyers">Flyers</button><button type="button" data-flyer-tab="placas" aria-pressed="true">Placas</button></div><div id="platesAdminHost"></div>';for(const b of host.querySelectorAll('[data-flyer-tab]'))b.onclick=()=>renderFlyers(b.dataset.flyerTab);await window.SalmosPlacas.admin(qs('#platesAdminHost'),{api,apiUrl,toast});return;}
+    if(tab==='placas'){const host=qs('#adminContent');host.innerHTML='<div class="flyer-section-tabs"><button type="button" data-flyer-tab="flyers">Flyers</button><button type="button" data-flyer-tab="placas" aria-pressed="true">Placas</button></div><div id="platesAdminHost"></div>';for(const b of host.querySelectorAll('[data-flyer-tab]'))b.onclick=()=>renderFlyers(b.dataset.flyerTab);await window.SalmosPlacas.admin(qs('#platesAdminHost'),{api,apiUrl,toast,editPlate:openEditablePassage});return;}
     const d=await api('/api/admin/flyers');state.flyers=d.items||[];
     qs('#adminContent').innerHTML=`<div class="flyer-section-tabs"><button type="button" data-flyer-tab="flyers" aria-pressed="true">Flyers</button><button type="button" data-flyer-tab="placas">Placas</button></div><div class="admin-section-head"><h2>Flyers</h2><button class="btn btn-primary" type="button" id="openFlyerUploadBtn">+ Subir flyer</button></div><section class="admin-section"><div class="flyer-search"><label class="field">Buscar flyers<input class="input" data-flyer-search type="search" value="${escapeHtml(state.flyerSearch||'')}" placeholder="Nombre, archivo o cualquier dato del flyer"></label><small id="flyerGalleryCount" role="status"></small></div><div class="flyer-gallery-grid" id="flyerAdminGallery"></div></section>`;paintFlyerGallery();
     qs('[data-flyer-search]').oninput=event=>paintFlyerGallery(event.target.value);for(const b of qs('#adminContent').querySelectorAll('[data-flyer-tab]'))b.onclick=()=>renderFlyers(b.dataset.flyerTab);

@@ -794,7 +794,7 @@
     const position=`${view}:${target}`;
     if(position!==editor.backgroundLocation && editor.backgroundPanel){
       editor.backgroundLocation=position;
-      editor.backgroundPanel.setLocation(view,target);
+      editor.backgroundPanel.setLocation(view);
     }
     const dirty=editor.drafts.size+editor.homeDrafts.size+Number(Boolean(editor.sideGalleryDraft))+Number(editor.backgroundPanel?.dirty()||false);
     qs('#saveStoreOrder').disabled=editor.saving||!dirty;
