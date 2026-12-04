@@ -41,15 +41,18 @@
   }
   const clipEnd=(layer,clip)=>clip.start+(clip.out-clip.in)/((layer.rate||1)*(clip.rate||1));
   class Player{
-    constructor(getProject,assets,onTime=()=>{},onError=()=>{}){this.getProject=getProject;this.assets=assets;this.onTime=onTime;this.onError=onError;this.head=0;this.playing=false;this.entries=new Map();this.urls=new Map();}
-    async play({from=this.head,to=this.getProject().duration,onlyVoice=false,layerId=null}={}){
+    constructor(getProject,assets,onTime=()=>{},onError=()=>{}){this.getProject=getProject;this.assets=assets;this.onTime=onTime;this.onError=onError;this.head=0;this.playing=false;this.ticket=0;this.mode=null;this.entries=new Map();this.urls=new Map();}
+    async play({from=this.head,to=this.getProject().duration,onlyVoice=false,layerId=null,mode=layerId?'layer':'mix'}={}){
       this.beforePlay?.();
-      this.stop();this.head=from>=to?0:from;this.until=to;this.onlyVoice=onlyVoice;this.layerId=layerId;
+      this.stop();const ticket=this.ticket;this.mode=mode;this.head=from>=to?(mode==='mix'?0:to):from;this.until=to;this.onlyVoice=onlyVoice;this.layerId=layerId;
       for(const layer of this.getProject().layers){if(this.urls.has(layer.sourceId)||onlyVoice&&layer.kind!=='voice'||layerId&&layer.id!==layerId)continue;const asset=this.assets.get(layer.sourceId);if(asset)this.urls.set(layer.sourceId,URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob));}
-      this.ctx??=new AudioContext();await this.ctx.resume();this.clock=this.ctx.currentTime;this.start=this.head;this.playing=true;this.tick();
+      this.ctx??=new AudioContext();await this.ctx.resume();if(ticket!==this.ticket)return;this.clock=this.ctx.currentTime;this.start=this.head;this.playing=true;
+      const remaining=Math.max(0,Math.min(to,this.getProject().duration)-this.head)/(this.getProject().speed||1);
+      this.deadline=this.clock+remaining;this.endTimer=setTimeout(()=>{if(ticket!==this.ticket)return;this.head=Math.min(to,this.getProject().duration);this.stop();},remaining*1000);
+      this.tick();
     }
-    seek(value){const resume=this.playing,onlyVoice=this.onlyVoice,layerId=this.layerId,to=this.until;this.stop();this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);if(resume)void this.play({from:this.head,onlyVoice,layerId,to});}
-    stop(){this.playing=false;cancelAnimationFrame(this.frame);for(const entry of this.entries.values()){entry.audio.pause();entry.gain.gain.value=0;}this.onTime(this.head,false);}
+    seek(value){const resume=this.playing,onlyVoice=this.onlyVoice,layerId=this.layerId,to=this.until,mode=this.mode;this.stop();this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);if(resume&&this.head<to)void this.play({from:this.head,onlyVoice,layerId,to,mode});}
+    stop(){++this.ticket;clearTimeout(this.endTimer);this.playing=false;cancelAnimationFrame(this.frame);for(const entry of this.entries.values()){entry.audio.pause();entry.gain.gain.cancelScheduledValues(this.ctx.currentTime);entry.gain.gain.setValueAtTime(0,this.ctx.currentTime);}this.onTime(this.head,false);}
     tick(){
       if(!this.playing)return;
       const p=this.getProject(),speed=p.speed||1;this.head=this.start+(this.ctx.currentTime-this.clock)*speed;
@@ -65,23 +68,24 @@
           if(!entry.audio.seeking&&Math.abs(entry.audio.currentTime-position)>.12)try{entry.audio.currentTime=position;}catch{}
           const fade=clamp(Math.min(this.head-clip.start,end-this.head)/.008,0,1);
           entry.gain.gain.setTargetAtTime((p.volume??1)*(layer.volume??1)*(clip.volume??1)*fade,this.ctx.currentTime,.005);
+          entry.gain.gain.setValueAtTime(0,this.deadline);
           if(entry.audio.paused&&!entry.pending){entry.pending=true;entry.audio.play().catch(error=>{if(this.playing&&error.name!=='AbortError'){this.stop();this.onError('No se pudo reproducir la capa «'+layer.name+'»: '+error.message);}}).finally(()=>{entry.pending=false;});}
         }
       }
-      for(const [id,entry] of this.entries)if(!active.has(id)){entry.audio.pause();entry.gain.gain.value=0;}
+      for(const [id,entry] of this.entries)if(!active.has(id)){entry.audio.pause();entry.gain.gain.cancelScheduledValues(this.ctx.currentTime);entry.gain.gain.setValueAtTime(0,this.ctx.currentTime);}
       this.onTime(this.head,true);this.frame=requestAnimationFrame(()=>this.tick());
     }
     dispose(){this.stop();for(const entry of this.entries.values()){entry.audio.src='';entry.audio.load();}for(const url of this.urls.values())URL.revokeObjectURL(url);this.entries.clear();this.urls.clear();this.ctx?.close().catch(()=>{});}
   }
   function transport(player,getProject,{range,onRange=()=>{},onHead=()=>{},showRange=true}){
     const root=node('section','audio-transport'),controls=node('div','audio-transport-controls'),clock=node('output'),seek=node('input');seek.type='range';seek.min=0;seek.step=.01;seek.setAttribute('aria-label','Posición de escucha');
-    const play=button('▶ Escuchar',()=>player.playing?player.stop():void player.play()),fragment=button('Escuchar franja I–F',()=>void player.play({from:range.start,to:range.end}));
+    const play=button('▶ Escuchar',()=>player.playing&&player.mode==='mix'?player.stop():void player.play({from:player.mode==='mix'?player.head:0})),fragment=button('Escuchar franja I–F',()=>{if(player.playing&&player.mode==='range'){player.stop();return;}const from=player.mode==='range'&&player.head>=range.start&&player.head<range.end?player.head:range.start;void player.play({from,to:range.end,mode:'range'});});
     seek.oninput=()=>player.seek(Number(seek.value));
-    fragment.hidden=!showRange;controls.append(play,fragment,clock);root.append(controls,seek);
+    fragment.hidden=!showRange;controls.append(play,fragment,clock);const rangeReadout=node('output','audio-range-duration');root.append(controls,seek);
     const fields=node('div','audio-range-fields'),start=stepper('Desde (s)',range.start,{max:600,step:.1,onChange:n=>{range.start=clamp(n,0,Math.max(0,range.end-.02));onRange();sync();}}),end=stepper('Hasta (s)',range.end,{min:.02,max:600,step:.1,onChange:n=>{range.end=clamp(n,range.start+.02,getProject().duration);onRange();sync();}});
-    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();}),markI=button('I · Inicio aquí',()=>{range.start=clamp(player.head,0,Math.max(0,range.end-.02));onRange();sync();}),markF=button('F · Final aquí',()=>{range.end=clamp(player.head,range.start+.02,getProject().duration);onRange();sync();});fields.append(start,markI,end,markF,all);fields.hidden=!showRange;root.append(fields);
-    function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing?'Ⅱ Pausar':'▶ Escuchar';start.setValue(range.start);end.setValue(range.end);onHead(head);}
-    return {element:root,sync,start,end,range};
+    const all=button('Audio completo',()=>{range.start=0;range.end=getProject().duration;onRange();sync();}),markI=button('I · Inicio aquí',()=>{range.start=clamp(player.head,0,Math.max(0,range.end-.02));onRange();sync();}),markF=button('F · Final aquí',()=>{range.end=clamp(player.head,range.start+.02,getProject().duration);onRange();sync();});fields.append(start,markI,end,markF,all,rangeReadout);fields.hidden=!showRange;root.append(fields);
+    function sync(head=player.head,playing=player.playing){const p=getProject();seek.max=p.duration;seek.value=head;clock.value=time(head)+' / '+time(p.duration);play.textContent=playing&&player.mode==='mix'?'Ⅱ Pausar':'▶ Escuchar';fragment.textContent=playing&&player.mode==='range'?'Ⅱ Pausar recorte':'Escuchar recorte';rangeReadout.value='I '+time(range.start)+' · F '+time(range.end)+' · Duración '+time((range.end-range.start)/(p.speed||1));start.setValue(range.start);end.setValue(range.end);onHead(head);}
+    return {element:root,controls,play,fragment,clock,sync,start,end,range};
   }
   function rangeHandles(host,{range,getDuration,onChange=()=>{},onCommit=()=>{}}){
     const rail=node('div','audio-if-markers'),start=button('I',null,'audio-if-handle audio-if-start'),end=button('F',null,'audio-if-handle audio-if-end');start.setAttribute('aria-label','Arrastrar inicio I');end.setAttribute('aria-label','Arrastrar final F');rail.append(start,end);host.append(rail);

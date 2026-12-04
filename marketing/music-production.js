@@ -120,16 +120,19 @@
       await window.SalmosSongEditor.openCleanup({...options,cleanInput:clean});
     });
     const newProposal=button('Propuesta nueva',()=>void requestNewProposal());
-    globals.append(globalSpeed,globalVolume,total,listenOriginal,cleanupButton,newProposal);body.append(transport.element,globals);
-    let reelTrimWave,reelTrimHandles,reelTrimI,reelTrimF;
+    cleanupButton.hidden=!(options.hasUploadedSource??Boolean(track.uploadKind||track.request?.uploadRootId||options.cleanInput));
+    transport.controls.insertBefore(listenOriginal,transport.clock);transport.fragment.hidden=!options.reel;
+    globals.append(globalSpeed,globalVolume,total,cleanupButton,newProposal);body.append(transport.element,globals);
+    let reelTrimWave,reelTrimHandles,reelTrimI,reelTrimF,trimLabel;
     if(options.reel){
-      const trimBox=node('section','production-reel-trim'),waveBox=node('div','production-reel-wave'),trimFields=node('div','production-layer-range'),trimLabel=node('output'),trimDetails=node('details');reelTrimWave=node('canvas');waveBox.append(reelTrimWave);
-      const syncTrim=()=>{player.stop();reelTrimHandles?.sync();reelTrimI?.setValue(range.start/sourceSpeed);reelTrimF?.setValue(range.end/sourceSpeed);trimLabel.value='Recorte del reel · '+U.time(range.start/sourceSpeed)+' a '+U.time(range.end/sourceSpeed);};
+      const trimBox=node('section','production-reel-trim'),waveBox=node('div','production-reel-wave'),trimFields=node('div','production-layer-range');trimLabel=node('output');reelTrimWave=node('canvas');waveBox.append(reelTrimWave);
+      const syncTrim=()=>{player.stop();reelTrimHandles?.sync();reelTrimI?.setValue(range.start/sourceSpeed);reelTrimF?.setValue(range.end/sourceSpeed);updateTrimReadout();transport.sync();};
       reelTrimI=stepper('I · Recorte del reel (s)',range.start/sourceSpeed,{min:0,max:600,step:.1,onChange:n=>{range.start=clamp(n*sourceSpeed,0,range.end-.02);syncTrim();}});
       reelTrimF=stepper('F · Recorte del reel (s)',range.end/sourceSpeed,{min:.02,max:600,step:.1,onChange:n=>{range.end=clamp(n*sourceSpeed,range.start+.02,project.duration);syncTrim();}});
       reelTrimHandles=U.rangeHandles(waveBox,{range,getDuration:()=>project.duration,onChange:syncTrim});
-      const listenTrim=button('Escuchar recorte',()=>void player.play({from:range.start,to:range.end}));trimFields.append(reelTrimI,reelTrimF);trimDetails.append(node('summary','','Ajustar segundos'),trimFields);const trimHead=node('div','production-trim-heading');trimLabel.value='Recorte del reel · '+U.time(range.start/sourceSpeed)+' a '+U.time(range.end/sourceSpeed);trimHead.append(trimLabel,listenTrim,trimDetails);trimBox.append(trimHead,waveBox);body.append(trimBox);
+      trimFields.append(reelTrimI,reelTrimF);trimBox.append(trimLabel,waveBox,trimFields);body.append(trimBox);updateTrimReadout();
     }
+    function updateTrimReadout(){if(!trimLabel)return;trimLabel.value='Reel '+U.time(options.reel.duration)+' · Recorte '+U.time((range.end-range.start)/project.speed)+' · I '+U.time(range.start/sourceSpeed)+' · F '+U.time(range.end/sourceSpeed);}
 
     const compareBox=node('section','production-comparisons'),compareButtons=node('div'),compareClock=node('output');compareBox.hidden=true;compareBox.append(node('strong','','Pruebas para comparar'),compareButtons,compareClock);body.append(compareBox);
     const commands=node('section','production-create-controls'),styleField=node('label'),styleSelect=node('select');styleField.append(node('span','','Género de la propuesta con IA'),styleSelect);
@@ -139,17 +142,18 @@
     const creation=node('div','production-create-row');creation.append(styleField,generate,separate,upload);
     commands.append(node('p','production-intro','La voz queda separada. Generá una propuesta o subí una base y editá cada capa por selecciones.'),creation,description);body.append(commands);
     const modelNote=node('small','production-model-note','Descarga inicial del modelo de acompañamiento: aprox. 4,8 GB.');commands.append(modelNote);
-    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.18';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
+    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.19';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
     styleSelect.onchange=()=>{remember();project.style=styleSelect.value;description.textContent=U.genreDescription(project.style);changed(false);};
     const center=node('div','production-center'),timeline=node('section','production-timeline'),ruler=node('div','production-ruler'),tracks=node('div','production-tracks'),reel=node('aside','production-reel-preview'),reelCanvas=node('canvas');
-    reel.append(node('h3','','Vista previa del reel'),reelCanvas);reel.hidden=!options.reel;timeline.append(ruler,tracks);center.append(timeline,reel);body.append(center);
+    const folded=new Set(),foldAll=button('Comprimir capas',()=>{const ids=project.layers.map(l=>l.id),expand=ids.length&&ids.every(id=>folded.has(id));ids.forEach(id=>expand?folded.delete(id):folded.add(id));draw();});
+    reel.append(node('h3','','Vista previa del reel'),reelCanvas);reel.hidden=!options.reel;timeline.append(foldAll,ruler,tracks);center.append(reel,timeline);body.append(center);
 
     // One active editor is mounted directly under its lane. Each lane owns its I/F.
     const detail=node('section','production-active-editor'),selectedLabel=node('strong','production-selected-title'),rangeFields=node('div','production-layer-range');
     const rangeI=stepper('I · Inicio de selección (s)',0,{min:0,max:600,step:.1,onChange:n=>{const r=layerRange();r.start=clamp(n,0,r.end-.02);clearSelection();drawSelection();}});
     const rangeF=stepper('F · Fin de selección (s)',project.duration,{min:.02,max:600,step:.1,onChange:n=>{const r=layerRange();r.end=clamp(n,r.start+.02,project.duration);clearSelection();commitLayerEnd();drawSelection();}});
     const createSelection=button('Crear selección',()=>{const layer=active(),r=layerRange();if(!layer)return;remember();setSelection(cutLayer(layer,r.start,r.end));changed();});
-    const playSelection=button('Escuchar selección',()=>{const layer=active(),r=layerRange();if(layer)void player.play({from:r.start,to:r.end,layerId:layer.id});});
+    const playSelection=button('Escuchar selección',()=>{const layer=active(),r=layerRange();if(player.playing&&player.mode==='selection'&&player.layerId===layer.id)player.stop();else if(layer)void player.play({from:r.start,to:r.end,layerId:layer.id,mode:'selection'});});
     rangeFields.append(rangeI,rangeF,createSelection,playSelection);
     const rangeStatus=node('p','production-selection-status'),rangeCommands=node('div','production-range-commands');
     const clipVolume=stepper('Volumen de selección',1,{min:0,max:2,step:.05,percent:true,unit:' %',onChange:n=>editSelected(clip=>clip.volume=n)}),clipSpeed=stepper('Velocidad de selección',1,{min:.25,max:3,step:.1,unit:'×',onChange:n=>editSelected(clip=>clip.rate=n,true)});
@@ -209,13 +213,13 @@
       for(const r of ranges.values()){r.start=clamp(r.start,0,project.duration-.02);r.end=clamp(r.end,r.start+.02,project.duration);}
     }
     function changed(redraw=true){
-      try{recompute();dirty=true;total.value='Duración final · '+U.time(project.duration/project.speed);globalSpeed.setValue(project.speed);globalVolume.setValue(project.volume);if(redraw)draw();else syncTools();transport.sync();}catch(error){ui.message(error.message);}
+      try{recompute();dirty=true;total.value='Duración final · '+U.time(project.duration/project.speed);globalSpeed.setValue(project.speed);globalVolume.setValue(project.volume);updateTrimReadout();if(redraw)draw();else syncTools();transport.sync();}catch(error){ui.message(error.message);}
     }
     function drawSelection(){
       for(const row of tracks.children){const id=row.dataset.layerId,r=layerRange(id),chosen=id===activeLayerId;row.classList.toggle('active',chosen);
         for(const clip of row.querySelectorAll('[data-clip-id]'))clip.classList.toggle('selected',chosen&&selected.has(clip.dataset.clipId));
         const selection=row.querySelector('.production-selection');selection.hidden=!chosen;selection.style.left=r.start/project.duration*100+'%';selection.style.width=(r.end-r.start)/project.duration*100+'%';laneMarkers.get(id)?.sync();
-        if(chosen)row.append(detail);
+        if(chosen){row.append(detail);detail.hidden=folded.has(id);}
       }
       syncTools();
     }
@@ -223,7 +227,7 @@
       const layer=active();if(layer){const r=layerRange(),values=selectedClips();selectedLabel.textContent=layer.name;rangeI.setValue(r.start);rangeF.setValue(r.end);rangeCommands.hidden=!values.length;
         muteLayer.textContent=layer.muted?'Activar capa completa':'Silenciar capa completa';
         if(values.length){const first=values[0];clipSpeed.setValue(first.rate||1);clipVolume.setValue(first.volume??1);rangeStatus.textContent='Selección · '+U.time(r.start)+' a '+U.time(r.end);muteRange.textContent=values.every(clip=>clip.muted)?'Activar selección':'Silenciar selección';}
-        else rangeStatus.textContent='Ajustá I–F en esta capa y tocá Crear selección. También podés tocar un recorte para editarlo.';
+        rangeStatus.textContent='I '+U.time(r.start)+' · F '+U.time(r.end)+' · Duración '+U.time((r.end-r.start)/project.speed);
       }
       const ready=options.productionReadiness?.();modelNote.hidden=ready?.modelReady!==false;undo.disabled=!history.length;save.disabled=busy;apply.disabled=busy;download.disabled=busy;newProposal.disabled=busy;
       generate.disabled=busy||!ready?.generate;separate.disabled=busy||!ready?.separate;follow.disabled=busy||!reference.options.length||!ready?.separate;extractText.disabled=busy;
@@ -235,7 +239,7 @@
       ruler.replaceChildren(...[0,.25,.5,.75,1].map(n=>node('span','',U.time(project.duration*n))));tracks.replaceChildren();laneMarkers.clear();const priorReference=reference.value;reference.replaceChildren();
       for(const layer of project.layers){
         const row=node('article','production-track');row.dataset.layerId=layer.id;
-        const title=node('div','production-track-title'),choose=button(layer.name,()=>{activate(layer.id);drawSelection();}),origin=node('small','',layer.kind==='voice'?'Voz independiente':layer.origin==='ai-separated'?'Capa separada con IA':layer.origin==='uploaded'?'Base rítmica subida':layer.origin==='follows-layer'?'Instrumento añadido':'Mezcla sin separar');const audition=button('▶',()=>{if(player.playing&&player.layerId===layer.id)player.stop();else void player.play({from:0,to:project.duration,layerId:layer.id});}),solo=button('Solo',()=>{soloLayerId=soloLayerId===layer.id?null:layer.id;if(player.playing)void player.play({from:player.head,to:player.until});syncPlaybackButtons();});audition.dataset.playLayer=layer.id;audition.title='Escuchar sólo '+layer.name;audition.setAttribute('aria-label',audition.title);solo.dataset.soloLayer=layer.id;solo.title='Silenciar las demás capas mientras escuchás '+layer.name;solo.setAttribute('aria-label',solo.title);const laneButtons=node('div','production-layer-listen');laneButtons.append(audition,solo);title.append(choose,origin,laneButtons);
+        const title=node('div','production-track-title'),choose=button(layer.name,()=>{folded.delete(layer.id);activate(layer.id);draw();}),origin=node('small','',layer.kind==='voice'?'Voz independiente':layer.origin==='ai-separated'?'Capa separada con IA':layer.origin==='uploaded'?'Base rítmica subida':layer.origin==='follows-layer'?'Instrumento añadido':'Mezcla sin separar');const audition=button('▶',()=>{if(player.playing&&player.layerId===layer.id)player.stop();else void player.play({from:0,to:project.duration,layerId:layer.id});}),solo=button('Solo',()=>{soloLayerId=soloLayerId===layer.id?null:layer.id;if(player.playing)void player.play({from:player.head,to:player.until});syncPlaybackButtons();});audition.dataset.playLayer=layer.id;audition.title='Escuchar sólo '+layer.name;audition.setAttribute('aria-label',audition.title);solo.dataset.soloLayer=layer.id;solo.title='Silenciar las demás capas mientras escuchás '+layer.name;solo.setAttribute('aria-label',solo.title);const laneButtons=node('div','production-layer-listen');laneButtons.append(audition,solo);const fold=button(folded.has(layer.id)?'▸':'▾',()=>{if(folded.has(layer.id)){folded.delete(layer.id);activate(layer.id);}else folded.add(layer.id);draw();});fold.className='layer-disclosure519';fold.title=(folded.has(layer.id)?'Descomprimir ':'Comprimir ')+layer.name;fold.setAttribute('aria-label',fold.title);fold.setAttribute('aria-expanded',String(!folded.has(layer.id)));row.classList.toggle('folded519',folded.has(layer.id));title.append(fold,choose,origin,laneButtons);
         const lane=node('div','production-track-lane'),asset=assets.get(layer.sourceId),selection=node('div','production-selection'),cursor=node('i','production-playhead');
         const r=layerRange(layer.id);
         function beginRange(event,box,clip,label){
@@ -256,6 +260,7 @@
         lane.append(selection,cursor);const handles=U.rangeHandles(lane,{range:r,getDuration:()=>project.duration,onChange:()=>{activate(layer.id);clearSelection();player.stop();drawSelection();},onCommit:key=>{if(key==='end'){activate(layer.id);commitLayerEnd();}}});laneMarkers.set(layer.id,handles);
         row.append(title,lane);tracks.append(row);if(layer.kind!=='voice')reference.add(new Option(layer.name,layer.id));
       }
+      foldAll.hidden=!project.layers.length;const collapsed=project.layers.every(l=>folded.has(l.id));foldAll.textContent=collapsed?'Descomprimir capas':'Comprimir capas';foldAll.setAttribute('aria-expanded',String(!collapsed));
       if([...reference.options].some(o=>o.value===priorReference))reference.value=priorReference;
       separate.hidden=!project.layers.some(layer=>layer.kind==='mix');badge.textContent='Prueba '+project.trialIndex;total.value='Duración final · '+U.time(project.duration/project.speed);
       follows.hidden=!project.layers.some(layer=>layer.kind==='instrument');drawSelection();syncPlaybackButtons();paintReelTrim();
@@ -266,7 +271,8 @@
       try{remember();extendLayerPattern(layer,r.end,project.sources[layer.sourceId],project.bpm);changed();ui.message('Capa extendida hasta '+U.time(r.end)+' repitiendo su patrón.');}catch(error){ui.message(error.message);}
     }
     function syncPlaybackButtons(){
-      for(const b of body.querySelectorAll('[data-play-layer]')){const playing=player?.playing&&player.layerId===b.dataset.playLayer;b.textContent=playing?'Ⅱ':'▶';}
+      playSelection.textContent=player.playing&&player.mode==='selection'&&player.layerId===activeLayerId?'Ⅱ Pausar selección':'Escuchar selección';
+      for(const b of body.querySelectorAll('[data-play-layer]')){const playing=player?.playing&&player.mode==='layer'&&player.layerId===b.dataset.playLayer;b.textContent=playing?'Ⅱ':'▶';}
       for(const b of body.querySelectorAll('[data-solo-layer]'))b.setAttribute('aria-pressed',String(b.dataset.soloLayer===soloLayerId));
     }
     function paintReelTrim(){

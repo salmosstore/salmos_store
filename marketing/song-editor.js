@@ -17,9 +17,9 @@
     const nameField=node('label','audio-name-field'),nameInput=node('input');nameInput.maxLength=100;nameInput.value=track.name||'Audio subido';nameField.append(node('span','','Nombre del audio'),nameInput);
     head.append(node('span','audio-stage-badge','Etapa 1 de 2'),nameField,button('Marketing y reels',()=>leave(true)),button('×',()=>leave(false)));
     const player=new U.Player(()=>project,assets,(seconds,playing)=>{transport?.sync(seconds,playing);wave.style.setProperty('--audio-head',seconds/project.duration*100+'%');},message=>ui.message(message));
-    transport=U.transport(player,()=>project,{range,onRange:()=>paintSelection()});body.append(transport.element);
+    transport=U.transport(player,()=>project,{range,onRange:()=>{player.stop();paintSelection();}});body.append(transport.element);
     const sources=node('div','cleanup-source-buttons'),originalChoice=button('Original',()=>choose('original')),cleanChoice=button('Audio limpio',()=>choose('clean'));
-    sources.append(originalChoice,cleanChoice,stepper('Velocidad de escucha',1,{min:.25,max:3,step:.05,unit:'×',onChange:n=>{player.stop();project.speed=n;}}),stepper('Volumen de escucha',1,{min:0,max:2,step:.05,percent:true,unit:' %',onChange:n=>project.volume=n}));body.append(sources);
+    sources.append(originalChoice,cleanChoice,stepper('Velocidad de escucha',1,{min:.25,max:3,step:.05,unit:'×',onChange:n=>{player.stop();project.speed=n;transport.sync();}}),stepper('Volumen de escucha',1,{min:0,max:2,step:.05,percent:true,unit:' %',onChange:n=>project.volume=n}));body.append(sources);
     const waveBox=node('section','cleanup-wave-box'),waveTitle=node('h3'),ruler=node('div','cleanup-ruler'),wave=node('div','cleanup-wave'),canvas=node('canvas'),selection=node('div','cleanup-selection');wave.append(canvas,selection,node('i','production-playhead'));waveBox.append(waveTitle,ruler,wave);body.append(waveBox);markers=U.rangeHandles(wave,{range,getDuration:()=>project.duration,onChange:()=>{player.stop();paintSelection();transport.sync();}});
     const columns=node('div','cleanup-columns'),settings=node('section','cleanup-settings'),lyrics=node('section','cleanup-lyrics');
     settings.append(node('h3','','Limpieza del audio'),node('p','','Se procesa el original. El audio limpio contiene únicamente la grabación con las limpiezas aplicadas.'));

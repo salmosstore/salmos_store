@@ -30,7 +30,7 @@ except ImportError:
     memory_error_status = None  # Older worker during an initiator update.
     missing_checkpoints = None
 try:
-    from music_worker import MAX_SONG_DURATION, SONG_API, minimum_lyric_duration
+    from music_worker import MAX_SONG_DURATION, SONG_API, minimum_lyric_duration, production_checkpoint_ready
 except ImportError:
     SONG_API = 5 if missing_checkpoints else 4
     MAX_SONG_DURATION = 600
@@ -116,7 +116,7 @@ def state(job_id=None):
                 'transcription': importlib.util.find_spec('faster_whisper') is not None,
                 'transcriptionStage': TRANSCRIPTION_STAGE, 'voiceStage': VOICE_STAGE, 'job': status,
                 'backingReady': (ROOT / 'instrumentos.zip').is_file(),
-                'productionModelReady':bool(root and (root/'checkpoints'/'acestep-v15-base'/'config.json').is_file()),'productionReady':production_tools.prepared(DATA),'productionJob':production_bridge.status(sys.modules[__name__])}
+                'productionModelReady':bool(root and SONG_API >= 23 and production_checkpoint_ready(root/'checkpoints'/'acestep-v15-base')),'productionReady':production_tools.prepared(DATA),'productionJob':production_bridge.status(sys.modules[__name__])}
 
 
 def validate_request(data):

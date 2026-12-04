@@ -18,7 +18,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 22
+SONG_API = 23
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -32,14 +32,35 @@ def generation_plan(request):
                 'instruction':'Complete the input track with drums, bass, guitar:'}
     return {'model':MODEL,'inference_steps':8,'guidance_scale':1.0,'shift':3.0}
 
-def prepare_production_checkpoint(root,report):
-    target=Path(root)/'checkpoints'/PRODUCTION_MODEL
-    if (target/'config.json').is_file() and any(target.glob('*.safetensors')):return
-    report('Preparando por primera vez el modelo de acompañamiento (aprox. 4,8 GB)…')
-    from huggingface_hub import snapshot_download
-    snapshot_download(repo_id='ACE-Step/'+PRODUCTION_MODEL,local_dir=str(target))
-    if not (target/'config.json').is_file() or not any(target.glob('*.safetensors')):
-        raise RuntimeError('No terminó la descarga del modelo de acompañamiento. Podés reanudarla con Generar propuesta.')
+def production_checkpoint_ready(target):
+    if not (target / 'config.json').is_file():
+        return False
+    try:
+        indexes = list(target.glob('*.safetensors.index.json'))
+        if indexes:
+            shards = {name for index in indexes for name in json.loads(index.read_text(encoding='utf-8'))['weight_map'].values()}
+            return bool(shards) and all((target / name).is_file() and (target / name).stat().st_size > 8 for name in shards)
+        return any(file.stat().st_size > 8 and not re.search(r'-[0-9]+-of-[0-9]+', file.name) for file in target.glob('*.safetensors'))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def prepare_production_checkpoint(root, report):
+    target = Path(root) / 'checkpoints' / PRODUCTION_MODEL
+    if production_checkpoint_ready(target):
+        return
+    report('Descargando el modelo de acompañamiento (aprox. 4,8 GB). Las partes descargadas se conservan…')
+    # The hub reads its offline flag at import. Only the installation child goes online.
+    env = dict(os.environ, HF_HUB_OFFLINE='0', TRANSFORMERS_OFFLINE='0')
+    download = ('from huggingface_hub import snapshot_download; import sys; '
+                'snapshot_download(repo_id=sys.argv[1], local_dir=sys.argv[2])')
+    try:
+        subprocess.run([sys.executable, '-c', download, 'ACE-Step/' + PRODUCTION_MODEL, str(target)], env=env, check=True)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError('La descarga del modelo se interrumpió. Revisá la conexión y volvé a Generar propuesta para reanudarla.') from error
+    if not production_checkpoint_ready(target):
+        raise RuntimeError('Faltan archivos del modelo de acompañamiento. Podés reanudar la descarga con Generar propuesta.')
+
 
 def production_device(memory_gb):
     # Base + classifier-free guidance exceeds the safe working set of a 6GB card.
@@ -277,6 +298,8 @@ def run(root, folder):
             raise RuntimeError('Falta instalar el modelo: ' + ', '.join(missing))
         os.environ['HF_HUB_OFFLINE'] = '1'
         os.environ['TRANSFORMERS_OFFLINE'] = '1'
+        if request.get('productionTask') == 'complete':
+            prepare_production_checkpoint(root, lambda message: status('running', message, .06))
         loading_message = 'Cargando el modelo instalado…'
         if sys.platform == 'win32':
             os.environ['HF_ENABLE_PARALLEL_LOADING'] = 'false'
@@ -300,7 +323,6 @@ def run(root, folder):
         plan=generation_plan(request)
         options=service_settings(request)
         if request.get('productionTask')=='complete':
-            prepare_production_checkpoint(root,lambda message:status('running',message,.09))
             import torch
             memory=torch.cuda.get_device_properties(0).total_memory/1024**3 if torch.cuda.is_available() else 0
             device=production_device(memory)

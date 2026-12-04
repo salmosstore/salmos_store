@@ -732,3 +732,15 @@ dialog.song-editor{
 .song-editor .song-style-column [data-generate-settings]{display:flex;flex-wrap:wrap;gap:10px}
 .song-editor .song-style-column [data-generate-settings]>label{flex-basis:100%}
 @media(max-width:850px){.song-editor [data-editor-panel=backing] .song-style-column{display:flex;flex-direction:column}.song-editor .song-timeline-row{grid-template-columns:120px minmax(0,1fr)}.song-editor .song-steps{grid-template-columns:repeat(8,minmax(26px,1fr))}.song-editor .song-step-editor{padding:9px}.song-editor header{flex-wrap:wrap}.song-editor .song-style-badge{white-space:normal}}
+
+.production-reels .image-shelf-heading519,.production-reels .placed-fade519,#overlayExit519{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.production-reels .image-shelf-heading519 .inline-section-title20{margin:0}.production-reels .image-shelf-heading519 .add-image12{width:auto;margin:0;padding:.3rem .65rem}
+.production-reels #reelImageShelf20{display:flex;flex-wrap:wrap;align-items:start;gap:8px}
+.production-reels #reelImageShelf20 .saved-image-card515{display:grid;width:122px;flex:0 0 122px;gap:4px}
+.production-reels #reelImageShelf20 [data-saved-image20]{width:100%;height:auto;display:grid;justify-items:center;gap:3px;padding:5px}
+.production-reels #reelImageShelf20 img{height:62px;width:100%;object-fit:contain}
+.production-reels #reelImageShelf20 [aria-pressed=true]{outline:2px solid var(--production-accent,#ef96bd);outline-offset:-2px}
+.image-card-actions519,.production-reels .project-actions{display:flex;align-items:center;justify-content:flex-start;gap:4px}
+.production-reels .image-card-actions519 button,.production-reels .project-actions button{width:32px;height:32px;padding:6px;flex:none;margin:0}
+.image-card-actions519 i,.project-actions i{width:100%;height:100%;display:grid;place-items:center}.image-card-actions519 svg,.project-actions svg{width:17px;height:17px}.image-card-actions519 i::before,.project-actions i::before{display:none}
+.production-reels #savedProjects{align-items:stretch;grid-auto-rows:1fr}.production-reels .saved-card{height:100%;box-sizing:border-box;display:flex;flex-direction:column}.production-reels .saved-card .project-actions{margin-top:auto;flex-wrap:wrap;min-height:34px}.production-reels .saved-card>small{min-height:2.6em}.production-reels .placed-fade519 label,#overlayExit519 label{display:inline-flex;align-items:center;gap:4px}.placed-fade519 input[type=number],#overlayExit519 input[type=number]{width:4.5em}
