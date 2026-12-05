@@ -66,3 +66,12 @@
 .audio-production .production-reel-preview canvas{width:100%;max-height:52vh;object-fit:contain}.audio-production .production-timeline{min-width:0}.production-reel-trim>output{display:block;margin-bottom:.4rem}.production-reel-trim .production-layer-range{margin-top:.4rem}
 .production-track-title .layer-disclosure519{float:left;min-width:28px}.audio-production .production-track.folded519{display:block}.production-track.folded519 .production-track-title{display:flex;align-items:center;gap:.55rem}.production-track.folded519 .production-track-lane,.production-track.folded519 .production-active-editor{display:none}.production-reel-preview[hidden],.audio-production [hidden]{display:none!important}
 @media(max-width:700px){.audio-production .production-center:has(.production-reel-preview:not([hidden])){grid-template-columns:minmax(0,1fr)}.audio-production .production-reel-preview:not([hidden]){width:min(100%,200px);position:static;margin-inline:auto}.audio-production .production-reel-preview canvas{max-height:32vh}}
+
+.song-actions20:has(.song-discard), .production-reels #dockDrawers .song-actions20:has(.song-discard) {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+}
+.song-actions20 .song-discard, .production-reels #dockDrawers .song-actions20 .song-discard {
+  display: grid; place-items: center; width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 7px; border-radius: 9px;
+}
+.song-discard i,.song-discard svg { display: block; width: 17px; height: 17px; background: none; }
+.song-discard i::before { display: none; }

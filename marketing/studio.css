@@ -736,12 +736,12 @@ dialog.song-editor{
 .production-reels .image-shelf-heading519,.production-reels .placed-fade519,#overlayExit519{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
 .production-reels .image-shelf-heading519 .inline-section-title20{margin:0}.production-reels .image-shelf-heading519 .add-image12{width:auto;margin:0;padding:.3rem .65rem}
 .production-reels #dockDrawers #reelImageShelf20{
-  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(165px,22vw,240px)),1fr));
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(185px,24vw,280px)),1fr));
   align-items:start;gap:12px;padding:5px 2px;overflow:visible;
 }
 .production-reels #dockDrawers #reelImageShelf20 .saved-image-card515{display:grid;gap:5px;min-width:0;width:100%}
 .production-reels #dockDrawers #reelImageShelf20 .saved-image-card515 > [data-saved-image20]{
-  display:block;box-sizing:border-box;width:100%;max-width:none;height:auto;aspect-ratio:1.7;padding:4px;overflow:hidden;
+  display:block;box-sizing:border-box;width:100%;max-width:none;height:auto;aspect-ratio:1.48;padding:4px;overflow:hidden;
 }
 .production-reels #dockDrawers #reelImageShelf20 .saved-image-card515 img{display:block;width:100%;height:100%;object-fit:contain}
 .production-reels #dockDrawers #reelImageShelf20 .image-card-actions519{justify-content:center;gap:6px}
@@ -753,3 +753,24 @@ dialog.song-editor{
 .production-reels .image-card-actions519 button,.production-reels .project-actions button{width:32px;height:32px;padding:6px;flex:none;margin:0}
 .image-card-actions519 i,.project-actions i{width:100%;height:100%;display:grid;place-items:center}.image-card-actions519 svg,.project-actions svg{width:17px;height:17px}.image-card-actions519 i::before,.project-actions i::before{display:none}
 .production-reels #savedProjects{align-items:stretch;grid-auto-rows:1fr}.production-reels .saved-card{height:100%;box-sizing:border-box;display:flex;flex-direction:column}.production-reels .saved-card .project-actions{margin-top:auto;flex-wrap:wrap;min-height:34px}.production-reels .saved-card>small{min-height:2.6em}.production-reels .placed-fade519 label,#overlayExit519 label{display:inline-flex;align-items:center;gap:4px}.placed-fade519 input[type=number],#overlayExit519 input[type=number]{width:4.5em}
+
+.production-reels #reelTextShelf { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,170px),1fr)); gap: 9px; padding-top: 8px; }
+#reelTextShelf .saved-image-card515 { display: grid; gap: 5px; min-width: 0; }
+.production-reels #dockDrawers #reelTextShelf .reel-text-sample {
+  display: grid; place-items: center; min-width: 0; max-width: none; width: 100%; min-height: 64px; height: 64px; padding: 8px;
+  overflow: hidden; overflow-wrap: anywhere; background: color-mix(in srgb,white 65%,var(--production-panel,#442234)); color: #3f1830;
+}
+#reelTextShelf .reel-text-sample[aria-pressed=true] { outline: 2px solid var(--production-accent,#ef96bd); outline-offset:-2px; }
+#reelTextShelf .reel-text-sample img { display: block; max-height: 46px; width: 100%; object-fit: contain; }
+#reelTextShelf .image-card-actions519 { justify-content: center; }
+.production-reels .placed-song-name { flex-basis: 100%; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.production-reels .placed-song-controls .placed-song-name #musicSelectionName { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.production-reels .placed-music-actions { display: flex; gap: 5px; align-items: center; }
+.production-reels .placed-song-controls :is(.placed-music-actions button,.placed-song-rename) {
+  display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; border-radius: 9px; padding: 7px;
+}
+.production-reels .placed-song-controls :is(.placed-music-actions,.placed-song-name) :is(i,svg) {
+  display: block; width: 18px; height: 18px; background: none; mask: none; -webkit-mask: none;
+}
+.production-reels .placed-song-controls :is(.placed-music-actions,.placed-song-name) i::before { display: none; }
+.production-reels .placed-song-controls [hidden] { display: none !important; }

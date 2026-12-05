@@ -34,7 +34,7 @@
   }
   function checkedValue(input){return input.type==='checkbox'?input.checked:['number','range'].includes(input.type)?Number(input.value):input.value;}
   function valueTo(input,value){if(input.type==='checkbox')input.checked=!!value;else input.value=value??'';}
-  function syncForm(){const s=current();for(const el of $$('[data-scene]'))if(el.id!=='duration')valueTo(el,s[el.dataset.scene]);syncSceneDuration();for(const el of $$('[data-project]'))valueTo(el,project[el.dataset.project]);for(const el of $$('[data-placement]')){valueTo(el,s.placement?.[el.dataset.placement]);el.disabled=!!s.final;}for(const el of $$('[data-audio]'))valueTo(el,project.audio[el.dataset.audio]);$('#baseName').textContent=s.baseName||(s.base?'Imagen cargada':'Subir imagen');$('#stampName').textContent=s.stampName||(s.stamp?'Estampa cargada':'Subir PNG o WebP');$('#projectName').textContent=project.title;$('#sourceBadge').textContent=s.components?.some(l=>l.production)?'Capas de Producción':s.demo?'Demostración':s.final?'Composición terminada':s.video?'Clip de video':'Tus imágenes';$('#placementHelp').textContent=s.final?'Se conserva la posición de la composición terminada. Para cambiarla, ajustala en Producción o cargá la estampa por separado.':'Podés arrastrar la estampa en la vista previa. Pausá el video y elegí un momento del final.';$('#previewHint').textContent=s.demo?'Ejemplo ilustrado. Cargá tu producto o usá «Crear reel» desde Producción.':s.final&&!s.base?'Producto terminado. Para dibujar la estampa, agregá también su base lisa con el mismo encuadre.':'La vista previa usa tus archivos. Revisá encuadre, texto y estampa antes de exportar.';for(const b of $$('[data-template]'))b.classList.toggle('active',b.dataset.template===s.template);$('#musicName').textContent=project.audio.musicName||'Sin música.';$('#voiceName').textContent=project.audio.voiceName||'Sin narración.';for(const [kind,id] of [['music','musicListen'],['voice','voiceListen']]){const audio=$('#'+id),src=project.audio[kind];audio.hidden=!src;if(src&&audio.getAttribute('src')!==src)audio.src=src;if(!src)audio.removeAttribute('src');}syncTimeline();syncUndo();syncExtraForm();}
+  function syncForm(){const s=current();for(const el of $$('[data-scene]'))if(el.id!=='duration')valueTo(el,s[el.dataset.scene]);syncSceneDuration();for(const el of $$('[data-project]'))valueTo(el,project[el.dataset.project]);for(const el of $$('[data-placement]')){valueTo(el,s.placement?.[el.dataset.placement]);el.disabled=!!s.final;}for(const el of $$('[data-audio]:not(#musicVolume)'))valueTo(el,project.audio[el.dataset.audio]);$('#baseName').textContent=s.baseName||(s.base?'Imagen cargada':'Subir imagen');$('#stampName').textContent=s.stampName||(s.stamp?'Estampa cargada':'Subir PNG o WebP');$('#projectName').textContent=project.title;$('#sourceBadge').textContent=s.components?.some(l=>l.production)?'Capas de Producción':s.demo?'Demostración':s.final?'Composición terminada':s.video?'Clip de video':'Tus imágenes';$('#placementHelp').textContent=s.final?'Se conserva la posición de la composición terminada. Para cambiarla, ajustala en Producción o cargá la estampa por separado.':'Podés arrastrar la estampa en la vista previa. Pausá el video y elegí un momento del final.';$('#previewHint').textContent=s.demo?'Ejemplo ilustrado. Cargá tu producto o usá «Crear reel» desde Producción.':s.final&&!s.base?'Producto terminado. Para dibujar la estampa, agregá también su base lisa con el mismo encuadre.':'La vista previa usa tus archivos. Revisá encuadre, texto y estampa antes de exportar.';for(const b of $$('[data-template]'))b.classList.toggle('active',b.dataset.template===s.template);$('#musicName').textContent=project.audio.musicName||'Sin música.';$('#voiceName').textContent=project.audio.voiceName||'Sin narración.';for(const [kind,id] of [['music','musicListen'],['voice','voiceListen']]){const audio=$('#'+id),src=project.audio[kind];audio.hidden=!src;if(src&&audio.getAttribute('src')!==src)audio.src=src;if(!src)audio.removeAttribute('src');}syncTimeline();syncUndo();syncExtraForm();}
   function syncTimeline(){const total=C.totalDuration(project.scenes);time=Math.min(time,total);$('#seek').max=total;$('#seek').value=Math.min(time,total);$('#time').textContent=`${C.formatTime(time)} / ${C.formatTime(total)}`;const list=$('#scenes');list.replaceChildren();project.scenes.forEach((s,i)=>{const b=document.createElement('button');b.className='scene'+(i===active?' active':'');if(i===active)b.setAttribute('aria-current','step');const target=sceneScope==='all'||sceneScope==='selected'&&selectedSceneIds.has(s.id);b.classList.toggle('scope-target',target);if(target)b.title='Incluida en Aplicar en';b.type='button';const name=document.createElement('strong');name.textContent=`${i+1} · ${s.shotTitle||C.templates.find(t=>t.id===s.template)?.name||'Escena'}`;const small=document.createElement('small');small.textContent=`${s.duration} s · ${s.baseName||s.headline||'Producto'}`;b.append(name,small);b.onclick=()=>{pause();cancelEffectTrial();if(i!==active)selectCurrentSceneScope();selectedComponent=null;active=i;time=project.scenes.slice(0,i).reduce((v,s)=>v+s.duration,0)+.8*s.duration;syncForm();draw();};list.append(b);});$('#deleteScene').disabled=project.scenes.length<=1;$('#addScene').disabled=project.scenes.length>=36;}
   function selectSceneAtPreview(){
     const at=C.sceneAt(project.scenes,time);
@@ -655,7 +655,8 @@
       const heart=document.createElement('button');heart.className='music-favorite';heart.textContent=favorites.includes(track.id)?'♥':'♡';heart.title='Favorita: '+track.name;heart.setAttribute('aria-label',heart.title);heart.setAttribute('aria-pressed',String(favorites.includes(track.id)));heart.onclick=()=>{const f=musicFavorites(),i=f.indexOf(track.id);if(i<0)f.push(track.id);else f.splice(i,1);localStorage.setItem('salmos-music-favorites',JSON.stringify(f));musicCatalog();};card.append(listen,heart);grid.append(card);
     }
     if(!grid.childElementCount){const empty=document.createElement('p');empty.textContent='Marcá con un corazón las bases que te gusten.';grid.append(empty);}
-    const controls=$('#musicSelectionControls');if(controls){controls.hidden=!selectedMusic10&&!project.audio.music;$('#confirmMusic10').hidden=!selectedMusic10;$('#musicSelectionName').textContent=selectedMusic10?.name||project.audio.musicName||'Música';if(selectedMusic10){$('#confirmMusic10').onclick=async()=>{const b=$('#confirmMusic10');b.disabled=true;try{pause();checkpoint();musicTrial=null;auditionTrack=selectedMusic10.id;await setupAudioElements();syncForm();changed();notify('Música agregada.');musicCatalog();}catch(e){notify(e.message,'error');}finally{b.disabled=false;}};}}
+    const controls=$('#musicSelectionControls');
+    if(controls){controls.hidden=!project.audio.music||activeDock!=='music';$('#musicSelectionName').textContent=project.audio.musicName||'Música';}
   }
   let musicList='all',selectedMusic10=null;
   function musicFavorites(){try{return JSON.parse(localStorage.getItem('salmos-music-favorites')||'[]');}catch{return [];}}
@@ -1473,8 +1474,8 @@
     return row;
   }
   function relatedLayer(scene,source){
-    if(!source)return null;const group=source.scopeLayerId||source.overlayGroupId;
-    const exact=scene.components.find(layer=>layer.id===source.id||group&&(layer.scopeLayerId===group||layer.overlayGroupId===group));if(exact)return exact;
+    if(!source)return null;const group=source.scopeLayerId||source.overlayGroupId||(source.kind==='text'?source.id:null);
+    const exact=scene.components.find(layer=>layer.id===source.id||group&&(layer.scopeLayerId===group||layer.overlayGroupId===group||source.kind==='text'&&layer.id===group));if(exact)return exact;
     if(source.kind==='print'&&!source.baked&&source.src){const same=scene.components.filter(layer=>layer.kind==='print'&&!layer.baked&&(layer.src===source.src||source.overlay&&(source.originalSrc14||source.src)===(layer.originalSrc14||layer.src))&&!!layer.overlay===!!source.overlay);if(same.length===1&&(source.overlay||!group))return same[0];}
     return null;
   }
@@ -1487,14 +1488,14 @@
     if(!explicitScope){resetScopeChoice();scopeChange={sceneId:current().id,dock:activeDock,fields:{[key]:current()[key]},label:key==='duration'?'Duración':'Configuración'};}
     if(key==='duration')time=project.scenes.slice(0,active).reduce((total,scene)=>total+scene.duration,0)+Math.min(elapsed,Math.max(0,current().duration-.001));
   }
-  async function addLayerInScope(source){
+  async function addLayerInScope(source,groupId=C.uid()){
     resetScopeChoice();const scenes=[current()];
     for(const scene of scenes)migrateScene(scene);
     if(scenes.some(scene=>scene.components.length>=30))throw Error('Una de las escenas ya tiene 30 componentes.');
     pause();cancelEffectTrial();checkpoint();
-    const group=C.uid(),focused=scenes.includes(current())?current():scenes[0];
+    const focused=current();
     for(const scene of scenes){
-      const layer={...structuredClone(source),id:C.uid(),scopeLayerId:group};
+      const layer={...structuredClone(source),id:C.uid(),scopeLayerId:groupId};
       if(layer.overlay)layer.visibleFor??=scene.duration;
       scene.components.push(layer);
       if(scene===focused)selectedComponent=layer.id;
@@ -1886,7 +1887,7 @@
 
   function bind(){
     for(const b of $$('[data-tab]'))b.onclick=()=>setTab(b.dataset.tab);
-    for(const scope of ['scene','project','audio','placement'])for(const input of $$('[data-'+scope+']')){
+    for(const scope of ['scene','project','audio','placement'])for(const input of $$('[data-'+scope+']:not(#musicVolume)')){
       if(input.id==='rows'||input.id==='duration')continue;
       const key=input.dataset[scope];
       const write=()=>{
@@ -2092,6 +2093,7 @@
     const saved=await dbAction('assets','readonly',store=>store.getAll());
     if(revision!==aiLoadRevision)return;
     aiSaved19=saved.filter(entry=>entry.kind==='ai-music19');
+    for(const entry of saved)if(entry.kind==='pending-song-deletion')hiddenLibraryTracks.add(entry.trackId);
     renderAiTracks19();
     if(localOnly||musicInitiator?.data?.audioApi!==2)return;
     try{
@@ -2118,12 +2120,7 @@
     $('#musicResults').hidden=true;
     const controls=$('#musicSelectionControls');
     controls.hidden=!project.audio.music||activeDock!=='music';
-    $('#musicSelectionName').textContent=selectedMusic10?.name||project.audio.musicName||'Música';
-    $('#confirmMusic10').hidden=!selectedMusic10;
-    $('#confirmMusic10').onclick=async()=>{
-      if(!selectedMusic10)return;
-      pause();musicTrial=null;syncForm();changed();notify('Música agregada.');
-    };
+    $('#musicSelectionName').textContent=project.audio.musicName||'Música';
     renderAiTracks19();
   };
   function installAiMusic19(){
@@ -2433,7 +2430,8 @@
     for(const button of duration.closest('.number-stepper')?.querySelectorAll('button')||[])button.disabled=sameBeat;
     syncReelSongDuration();
   }
-  const aiHidden20=()=>new Set(jsonStore13('salmos-ai-hidden20',[]));
+  const hiddenLibraryTracks=new Set();
+  const aiHidden20=()=>new Set([...jsonStore13('salmos-ai-hidden20',[]),...hiddenLibraryTracks]);
   function orderedAiTracks20(){
     const tracks=new Map(aiSaved19.map(t=>[t.id,t]));
     for(const t of aiTracks19){
@@ -2529,7 +2527,7 @@
     const tracks=entries.filter(track=>own?uploads.has(track.id):!uploads.has(track.id));
     const audio=window.SalmosAudioStudio;
     audio.renderSongGallery(host,tracks,{filter:aiSongFilter,genres:musicGenres20,
-      playing:playingReelSong(),selected:project.audio.music?project.audio.musicAssetId:null,use:async track=>{try{await useReelSong(track);}catch(error){notify(error.message,'error');}},
+      playing:playingReelSong(),selected:project.audio.music?project.audio.musicAssetId:null,discard:track=>audioStudioEditor.discardTrack(track).then(message=>notify(message)).catch(error=>notify(error.message,'error')),use:async track=>{try{await useReelSong(track);}catch(error){notify(error.message,'error');}},
       empty:'Tus canciones aparecerán acá.',
       listen:track=>playAi20(track).catch(error=>notify(error.message,'error')),
       edit:track=>editReelSong(track).catch(error=>notify(error.message,'error')),
@@ -2707,19 +2705,99 @@
     if(example&&!layer.stagePlacement){const size=dimensions(),scene=example.scene,im=scene.video?asset(scene.video,true):asset(scene.base||scene.final),base=im?fitRect(im,25,65,670,size.h-130):{x:25,y:65,w:670,h:size.h-130},box=layerRect(layer,base,720,size.h);layer.placement={x:box.x/720,y:box.y/size.h,w:box.w/720,rotation:box.rotation};layer.stagePlacement=true;}
     selectedComponent=null;scopeChange=null;resetScopeChoice();shelfDraft519={item:item.id,project,scene:current().id,layer,duration:example?.scene.duration||current().duration};syncForm();draw();return layer;
   }
-  function showImageScenes519(item){
-    const found=imageOccurrences515(item),rows=new Map(found.map(r=>[r.scene.id,r])),d=document.createElement('dialog'),h=document.createElement('h2'),close=document.createElement('button');
-    h.textContent=item.name;d.className='image-occurrences515';d.append(h);
-    for(const [present,label] of [[true,'Está en'],[false,'Falta en']]){
-      const heading=document.createElement('h3'),list=document.createElement('div');heading.textContent=label;list.className='image-scenes515';
-      project.scenes.forEach((scene,index)=>{if(rows.has(scene.id)!==present)return;const b=document.createElement('button'),src=scene.thumbnail||scene.final||scene.base;b.textContent='Escena '+(index+1);if(src){const im=new Image();im.src=src;im.alt='';b.prepend(im);}
-        b.onclick=()=>{pause();active=index;time=project.scenes.slice(0,index).reduce((n,s)=>n+s.duration,0);shelfDraft519=null;selectedComponent=null;selectShelfImage519(item);renderImageShelf20();d.close();};list.append(b);});
-      if(!list.childElementCount)list.textContent=present?'Todavía en ninguna escena.':'Ya está en todas las escenas.';d.append(heading,list);
+  function showLayerScenes(label,occurrences,select){
+    const scenesWithLayer=new Set(occurrences.map(row=>row.scene.id));
+    const dialog=document.createElement('dialog'),heading=document.createElement('h2'),close=document.createElement('button');
+    heading.textContent=label;dialog.className='image-occurrences515';dialog.append(heading);
+    for(const [present,title] of [[true,'Está en'],[false,'Falta en']]){
+      const group=document.createElement('h3'),list=document.createElement('div');
+      group.textContent=title;list.className='image-scenes515';
+      project.scenes.forEach((scene,index)=>{
+        if(scenesWithLayer.has(scene.id)!==present)return;
+        const button=document.createElement('button'),src=scene.thumbnail||scene.final||scene.base;
+        button.textContent='Escena '+(index+1);
+        if(src){const image=new Image();image.src=src;image.alt='';button.prepend(image);}
+        button.onclick=()=>{jumpToLayerScene(index);select();dialog.close();};
+        list.append(button);
+      });
+      if(!list.childElementCount)list.textContent=present?'Todavía en ninguna escena.':'Ya está en todas las escenas.';
+      dialog.append(group,list);
     }
-    close.textContent='Cerrar';close.onclick=()=>d.close();d.append(close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+    close.textContent='Cerrar';close.onclick=()=>dialog.close();
+    dialog.append(close);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+  }
+  function jumpToLayerScene(index){
+    pause();cancelEffectTrial();active=index;
+    time=project.scenes.slice(0,index).reduce((total,scene)=>total+scene.duration,0);
+    shelfDraft519=null;selectedComponent=null;
+  }
+  function showImageScenes519(item){
+    showLayerScenes(item.name,imageOccurrences515(item),()=>{selectShelfImage519(item);renderImageShelf20();});
+  }
+  function reelTextRows(){
+    const groups=new Map();
+    for(const [index,scene] of project.scenes.entries()){
+      migrateScene(scene);
+      for(const layer of scene.components){
+        if(layer.kind!=='text')continue;
+        const id=layer.scopeLayerId||layer.id;
+        if(!groups.has(id))groups.set(id,[]);
+        groups.get(id).push({scene,index,layer});
+      }
+    }
+    return groups;
+  }
+  function selectShelfText(id,rows){
+    const here=rows.find(row=>row.scene===current());
+    if(here){setSelection(here.layer.id);return here.layer;}
+    if(pendingImage519()?.item===id)return pendingImage519().layer;
+    const layer={...structuredClone(rows[0].layer),scopeLayerId:id};
+    cancelEffectTrial();selectedComponent=null;scopeChange=null;resetScopeChoice();
+    shelfDraft519={item:id,project,scene:current().id,layer,duration:rows[0].scene.duration};
+    syncForm();draw();return layer;
+  }
+  function shelfAction(button,icon,label,run){
+    icon519(button,icon,label);
+    button.onclick=async()=>{
+      button.disabled=true;
+      try{await run();}catch(error){notify(error.message,'error');}
+      finally{button.disabled=false;}
+    };
+    return button;
+  }
+  function renderTextShelf(){
+    const host=$('#reelTextShelf');if(!host||!project)return;
+    host.replaceChildren();
+    for(const [id,rows] of reelTextRows()){
+      const here=rows.find(row=>row.scene===current()),sample=here||rows[0],layer=sample.layer;
+      const card=document.createElement('article'),pick=document.createElement('button'),actions=document.createElement('div');
+      card.className='saved-image-card515';actions.className='image-card-actions519';
+      const name=(layer.text||'Texto').trim();
+      pick.type='button';pick.className='reel-text-sample';pick.title=name;
+      pick.setAttribute('aria-label','Seleccionar texto '+name);
+      pick.setAttribute('aria-pressed',String(here?.layer.id===selectedComponent||pendingImage519()?.item===id));
+      if(layer.render){
+        const image=new Image();image.src=layer.render;image.alt='';pick.append(image);
+      }else pick.textContent=name;
+      pick.onclick=()=>selectShelfText(id,rows);
+      const add=shelfAction(document.createElement('button'),'plus','Agregar a la escena actual',async()=>{
+        if(here){setSelection(here.layer.id);return;}
+        const copy=pendingImage519()?.item===id?pendingImage519().layer:layer;
+        await addLayerInScope(copy,id);shelfDraft519=null;renderTextShelf();
+      });
+      const see=shelfAction(document.createElement('button'),'eye','Ver dónde está y dónde falta',()=>{
+        showLayerScenes(name,rows,()=>selectShelfText(id,rows));
+      });
+      const edit=shelfAction(document.createElement('button'),'pen','Editar texto',()=>{
+        if(!here)jumpToLayerScene(sample.index);
+        setSelection(layer.id);const input=$('#layerText');input.focus();input.select();
+      });
+      actions.append(add,see,edit);card.append(pick,actions);host.append(card);
+    }
+    if(!host.childElementCount)host.textContent='Los textos que agregues aparecen acá.';
   }
   function icon519(button,name,label){
-    const paths={plus:'M12 5v14M5 12h14',eye:'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z',pen:'m4 16 11-11 4 4L8 20H4z M13 7l4 4',download:'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5',share:'m6 12 11-7M6 12l11 7 M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 20a2 2 0 1 1-4 0 2 2 0 1 1 4 0',cloud:'M6 18a4.5 4.5 0 0 1-1-8.8 7 7 0 0 1 13-1.1A5 5 0 0 1 18 18z',copy:'M9 8h12v13H9z M6 16H3V3h13v2',restore:'M3 5v6h6 M4 10a8 8 0 1 1 1 7',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15'};
+    const paths={eraser:'m4 13 9-9a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-9 9H7l-3-3a3 3 0 0 1 0-4z M10 9l7 7M12 20h9', 'wand-magic':'m4 18 11-11 3 3L7 21z M13 9l3 3M18 2v4m-2-2h4M7 4v4M5 6h4m10 10v4m-2-2h4',plus:'M12 5v14M5 12h14',eye:'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z',pen:'m4 16 11-11 4 4L8 20H4z M13 7l4 4',download:'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5',share:'m6 12 11-7M6 12l11 7 M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 20a2 2 0 1 1-4 0 2 2 0 1 1 4 0',cloud:'M6 18a4.5 4.5 0 0 1-1-8.8 7 7 0 0 1 13-1.1A5 5 0 0 1 18 18z',copy:'M9 8h12v13H9z M6 16H3V3h13v2',restore:'M3 5v6h6 M4 10a8 8 0 1 1 1 7',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15'};
     button.type='button';button.title=label;button.setAttribute('aria-label',label);button.innerHTML=`<i class="fa-solid fa-${name}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg></i>`;
   }
   function renderImageShelf20(){
@@ -2730,7 +2808,7 @@
       const selected=imageScopeSource519();pick.setAttribute('aria-pressed',String(!!selected?.overlay&&(selected.originalSrc14||selected.src)===item.src));
       pick.onclick=()=>{selectShelfImage519(item);renderImageShelf20();};
       for(const [icon,title,act] of [['plus','Agregar a la escena actual',async()=>{const layer=selectShelfImage519(item);if(pendingImage519()){await addLayerInScope(layer);shelfDraft519=null;}renderImageShelf20();}],['eye','Ver dónde está y dónde falta',()=>showImageScenes519(item)],['pen','Editar imagen',()=>cropOverlay14(selectShelfImage519(item))]]){
-        const b=document.createElement('button');icon519(b,icon,title);b.onclick=async()=>{b.disabled=true;try{await act();}catch(e){notify(e.message,'error');}finally{b.disabled=false;}};actions.append(b);
+        actions.append(shelfAction(document.createElement('button'),icon,title,act));
       }
       card.append(pick,actions);host.append(card);
     }if(!host.childElementCount)host.textContent='Las imágenes que subas aparecerán acá.';
@@ -2748,13 +2826,56 @@
   function placedMusicTiming515(audio,duration,seconds){const rate=C.clamp(audio.musicRate??1,.5,2),start=C.clamp(audio.musicStart||0,0,Math.max(0,duration-.05)),end=audio.musicEnd>start?Math.min(audio.musicEnd,duration):duration,length=Math.max(0,end-start),final=length/rate,active=!!length&&(audio.musicLoop||seconds<final);return {rate,start,end,length,final,active,head:active&&final?(audio.musicLoop?seconds%final:Math.min(seconds,final)):final};}
   let musicTimeline515,musicWave515,musicWaveKey515='',musicWaveBuffer515=null,musicWaveRequest515=0;
   function installMusicTimeline515(){const host=$('#musicSelectionControls'),box=document.createElement('div'),out=document.createElement('output'),wave=document.createElement('canvas'),listen=document.createElement('button');box.className='placed-music-timeline515';box.setAttribute('aria-label','Fragmento de música colocado');wave.width=900;wave.height=64;wave.setAttribute('aria-label','Avance de la música junto al reel');listen.type='button';listen.textContent='▶ Escuchar con el reel';listen.onclick=()=>$('#play').click();box.append(out,wave,listen);host.append(box);musicTimeline515=out;musicWave515=wave;}
-  function installMusicFade519(placed){
-    const mix=placed.querySelector('.mix-inline')||placed,group=document.createElement('div');
+  function installPlacedMusicControls(placed,edit){
+    const mix=placed.querySelector('.mix-inline'),group=document.createElement('div');
     group.className='placed-fade519';
-    group.innerHTML='<label><input type="checkbox" class="fade-out-enabled"> Fundido final</label><label>Duración (s) <input type="number" class="fade-out-seconds" min="0.1" max="360" step="0.1" value="0.5"></label>';
-    mix.append(group);const enabled=group.querySelector('input'),length=group.querySelector('[type=number]');
-    group.onchange=event=>{checkpoint();const n=C.clamp(Number(length.value)||.5,.1,360);project.audio.musicFadeOut=enabled.checked?n:0;sync();changed();if(playing)syncSound();};
-    function sync(){const n=project.audio.musicFadeOut??.5;enabled.checked=n>0;length.disabled=!enabled.checked;if(n>0&&document.activeElement!==length)length.value=n;}
+    group.innerHTML='<label><input type="checkbox"> Fundido final</label><label>Duración (s) <input type="number" min="0.1" max="360" step="0.1" value="0.5"></label>';
+    mix.append(group);
+    const enabled=group.querySelector('[type=checkbox]'),length=group.querySelector('[type=number]');
+    const lengthLabel=length.closest('label'),speed=$('#musicRate'),volume=$('#musicVolume'),confirm=$('#confirmMusic10'),remove=$('#removeMusic');
+    speed.oninput=speed.onchange=null;
+    const actions=document.createElement('div');actions.className='placed-music-actions';
+    const confirmLabel='Aplicar ajustes de la canción';confirm.title=confirmLabel;confirm.setAttribute('aria-label',confirmLabel);
+    confirm.innerHTML=icon10('check');confirm.type='button';
+    icon519(edit,'wand-magic','Recortar y editar');icon519(remove,'eraser','Quitar canción del reel');
+    actions.append(confirm,edit,remove);placed.append(actions);
+    let snapshot,pending=false;
+    function sync(){
+      const a=project.audio,rate=a.musicRate??1,vol=a.musicVolume??1,fade=a.musicFadeOut??.5;
+      if(!snapshot||snapshot.audio!==a||snapshot.src!==a.music||snapshot.rate!==rate||snapshot.volume!==vol||snapshot.fade!==fade){
+        snapshot={audio:a,src:a.music,rate,volume:vol,fade};pending=false;
+      }
+      if(!pending){speed.value=rate;volume.value=vol;enabled.checked=fade>0;length.value=fade||.5;}
+      lengthLabel.hidden=!enabled.checked;
+      confirm.disabled=!pending&&!musicTrial;
+    }
+    function draft(){
+      pending=true;lengthLabel.hidden=!enabled.checked;confirm.disabled=false;
+    }
+    for(const input of [speed,volume,enabled,length]){
+      input.addEventListener('input',draft);input.addEventListener('change',draft);
+    }
+    confirm.onclick=()=>{
+      if(!pending&&!musicTrial)return;
+      pause();checkpoint();musicTrial=null;
+      const a=project.audio,number=(input,fallback)=>input.value===''?fallback:Number(input.value);
+      a.musicRate=C.clamp(number(speed,a.musicRate??1),.5,2);
+      a.musicVolume=C.clamp(number(volume,a.musicVolume??1),0,2);
+      a.musicFadeOut=enabled.checked?C.clamp(number(length,.5),.1,360):0;
+      pending=false;sync();changed();syncForm();notify('Ajustes de música aplicados.');
+    };
+    remove.onclick=async()=>{
+      pause();checkpoint();musicTrial=null;pending=false;
+      Object.assign(project.audio,{music:null,musicName:'',musicStart:0,musicEnd:0,musicRate:1,musicVolume:1,musicFadeOut:.5});
+      delete project.audio.musicAssetId;delete project.audio.musicCredit;
+      selectedMusic10=null;auditionTrack=null;syncForm();changed();
+      await setupAudioElements();renderAiTracks19();
+    };
+    const openEditor=edit.onclick;
+    edit.onclick=()=>{
+      if(pending){notify('Tocá el check para aplicar los ajustes antes de abrir el editor.');confirm.focus();return;}
+      return openEditor();
+    };
     group.sync=sync;sync();
   }
   function syncMusicTimeline515(){$('.placed-fade519')?.sync();if(!musicTimeline515||!project?.audio.music)return;const a=project.audio,duration=Number.isFinite(musicAudio?.duration)?musicAudio.duration:musicWaveBuffer515?.duration||0,d=placedMusicTiming515(a,duration,time);musicTimeline515.textContent=`Recorte ${window.SalmosAudioUI.time(d.start)}–${window.SalmosAudioUI.time(d.end)} · A ${d.rate}× dura ${window.SalmosAudioUI.time(d.final)} · ${window.SalmosAudioUI.time(d.head)} / ${window.SalmosAudioUI.time(d.final)}${a.musicLoop?' · Repetir':''}`;
@@ -2764,6 +2885,10 @@
   const drawBefore515=draw;draw=function(options){drawBefore515(options);syncMusicTimeline515();};
   function installImageShelf20(){
     const input=$('#imageLayerFile12'),upload=input.onchange,host=document.createElement('div');
+    const text=document.createElement('div');text.id='reelTextShelf';text.setAttribute('aria-label','Textos agregados');
+    $('[data-add-panel14="text"]').append(text);
+    const syncBeforeTextShelf=syncExtraForm;
+    syncExtraForm=function(){syncBeforeTextShelf();if(activeDock==='add')renderTextShelf();};
     host.id='reelImageShelf20';host.className='reel-image-shelf20';host.setAttribute('aria-label','Mis imágenes para reels');
     const uploadLabel=input.closest('label'),heading=uploadLabel.parentElement.querySelector('.inline-section-title20'),bar=document.createElement('div');bar.className='image-shelf-heading519';heading.before(bar);bar.append(heading,uploadLabel);bar.after(host);installImageExit519();
     input.onchange=async event=>{
@@ -3087,7 +3212,7 @@
     bind();bindExtra();tidyEditor();installProductionLayout();installReelsV14();installReelsV19();installReelsV20();
     installReelsV21();installReelsV24();installReelsV25();
     audioStudioEditor=window.SalmosAudioStudio.install({host:$('#home-canciones'),helperFetch,readTrack:readSongAudio,initiator:musicInitiator,dbAction,tools:T,genres:musicGenres20,
-      refreshSongs:loadAiTracks19,hiddenSongs:aiHidden20,pause,onMarketing:()=>homeView()});
+      refreshSongs:loadAiTracks19,hiddenSongs:aiHidden20,hideTrack:id=>{const hidden=aiHidden20();hidden.add(id);hiddenLibraryTracks.add(id);try{localStorage.setItem('salmos-ai-hidden20',JSON.stringify([...hidden]));}catch{}},pause,onMarketing:()=>homeView()});
     const aiPanel=$('#aiMusic19'),creation=document.createElement('section'),generated=document.createElement('section');
     creation.id='aiMusicCreationPane';generated.id='aiMusicGeneratedPane';creation.className='ai-music-create-pane';generated.className='ai-music-generated-pane';
     const generatedTitle=document.createElement('h3');generatedTitle.textContent='Canciones generadas';generated.append(generatedTitle,$('#aiMusicLibrary'));
@@ -3097,7 +3222,7 @@
     $('#aiStyleChoices19').addEventListener('click',updateGenre);updateGenre();
     const oldRestoreAi=restoreAi19;restoreAi19=function(){oldRestoreAi();updateGenre();};
     const editApplied=document.createElement('button');
-    editApplied.textContent='Recortar y editar';
+
     editApplied.onclick=async()=>{
       try{
         const track=orderedAiTracks20().find(t=>t.id===project.audio.musicAssetId)||
@@ -3121,12 +3246,12 @@
     connectVoice.onclick=()=>refreshNarration(true);
     $('[data-dock=narration]').addEventListener('click',()=>refreshNarration());
     syncNarrationGate();
-    $('#musicSelectionControls').append(editApplied);
-    $('#removeMusic').addEventListener('click',()=>{delete project.audio.musicAssetId;selectedMusic10=null;auditionTrack=null;renderAiTracks19();});
     const placed=$('#musicSelectionControls');placed.classList.add('placed-song-controls');placed.setAttribute('aria-label','Canción colocada en el reel');
-    const placedTitle=document.createElement('strong');placedTitle.className='placed-song-heading';placedTitle.textContent='Canción colocada en el reel';placed.prepend(placedTitle);installMusicTimeline515();installMusicFade519(placed);
+    const placedTitle=document.createElement('strong');placedTitle.className='placed-song-heading';placedTitle.textContent='Canción colocada en el reel';placed.prepend(placedTitle);installMusicTimeline515();installPlacedMusicControls(placed,editApplied);
     $('#dockDrawers').before(placed);$('#ownMusicTools .own-music-mix')?.remove();
-    const rename=document.createElement('button');rename.className='placed-song-rename';rename.textContent='✎';rename.title='Cambiar el nombre de la canción';rename.setAttribute('aria-label',rename.title);$('#musicSelectionName').after(rename);
+    const rename=document.createElement('button');rename.className='placed-song-rename';icon519(rename,'pen','Cambiar el nombre de la canción');
+    const songTitle=$('#musicSelectionName'),nameRow=document.createElement('div');nameRow.className='placed-song-name';
+    songTitle.before(nameRow);nameRow.append(songTitle,rename);
     rename.onclick=()=>{if(placed.querySelector('.placed-song-name-input'))return;const title=$('#musicSelectionName'),field=document.createElement('input');field.className='placed-song-name-input';field.value=project.audio.musicName||title.textContent;field.maxLength=100;title.hidden=true;rename.hidden=true;title.after(field);field.focus();field.select();let done=false;
       const finish=async save=>{if(done)return;done=true;try{if(save&&field.value.trim()&&field.value.trim()!==project.audio.musicName){const name=field.value.trim(),track=orderedAiTracks20().find(t=>t.id===project.audio.musicAssetId);field.disabled=true;if(track)await audioStudioEditor.renameTrack(track,name);checkpoint();project.audio.musicName=name;if(selectedMusic10)selectedMusic10.name=name;title.textContent=name;changed();renderAiTracks19();}}catch(error){notify(error.message,'error');}finally{field.remove();title.hidden=rename.hidden=false;}};
       field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void finish(true);}else if(e.key==='Escape')void finish(false);};field.onblur=()=>void finish(true);

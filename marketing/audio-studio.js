@@ -221,7 +221,7 @@
     if(row?.getClientRects().length)row.scrollIntoView({block:'nearest'});
   }
 
-  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,classify,empty,busy=false}){
+  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,classify,discard,empty,busy=false}){
     const expanded=new Set([...host.querySelectorAll('.song-group:has(details[open])')].map(group=>group.dataset.songGroup));
     const fragment=document.createDocumentFragment();
     const visible=tracks.filter(t=>uploadGrouping||!t.request?.recordedVoice||t.request.saved||t.saved20),roots=uploadRoots(tracks);
@@ -266,6 +266,17 @@
         if(variant)songVersionButtons(actions,track,variant);
         if(classify&&!uploadGrouping){const b=document.createElement('button');b.type='button';b.textContent='Mover a Audios + IA';b.onclick=()=>classify(track);actions.append(b);}
         for(const button of actions.children)button.disabled=busy;
+        if(discard){
+          const remove=document.createElement('button');remove.type='button';remove.className='song-discard';
+          remove.title='Descartar audio';remove.setAttribute('aria-label','Descartar '+title.textContent);
+          remove.innerHTML='<i class="fa-solid fa-trash-can" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></i>';
+          remove.onclick=async()=>{
+            if(!confirm('¿Estás segura de eliminar «'+title.textContent+'»?'))return;
+            remove.disabled=true;
+            try{await discard(track);}finally{remove.disabled=false;}
+          };
+          actions.append(remove);
+        }
         row.append(description,actions);card.append(row);
       }
       fragment.append(card);
@@ -600,7 +611,7 @@
     const response=await helperFetch('/api/music/mp3',{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav},180000);
     return {blob:await response.blob(),extension:'mp3'};
   }
-  function install({host,helperFetch,readTrack,initiator,dbAction,tools,genres,refreshSongs,hiddenSongs,pause,onMarketing}){
+  function install({host,helperFetch,readTrack,initiator,dbAction,tools,genres,refreshSongs,hiddenSongs,hideTrack,pause,onMarketing}){
     const dialog=document.createElement('section');dialog.id='audioOnlyStudio';
     dialog.innerHTML=`<div class="song-gallery-heading"><div class="song-origin-tabs" role="tablist" aria-label="Origen de las canciones"><button data-origin="generated" role="tab" aria-selected="true">IA</button><button data-origin="uploaded" role="tab" aria-selected="false">Audios + IA</button></div>
         <button data-upload>Subir audio</button>
@@ -903,9 +914,61 @@
       const remote=!t.uploadKind&&(t.remote||(!t.src&&!t.blob)||!!t.request&&!t.localOnly);
       selectAudio({...t,saved:!!(t.saved20||t.request?.saved),remote},b);
     }
+    const deletingTracks=new Set();
+    let pendingDeletionFlush;
+    async function deleteTrackOnPc(id){
+      try{await api('/delete',jsonPost({id}),10000);}
+      catch(error){if(error.status!==400||!/^No encuentro esa canción[.!]?$/.test(error.message))throw error;}
+    }
+    async function flushPendingDeletions(){
+      if(pendingDeletionFlush||initiator.data?.setup?.state!=='ready')return pendingDeletionFlush;
+      pendingDeletionFlush=(async()=>{
+        const assets=await dbAction('assets','readonly',store=>store.getAll());
+        const pending=assets.filter(row=>row.kind==='pending-song-deletion');
+        for(const item of pending){
+          if(deletingTracks.has(item.trackId))continue;
+          deletingTracks.add(item.trackId);
+          try{
+            await deleteTrackOnPc(item.trackId);
+            await dbAction('assets','readwrite',store=>store.delete(item.id));
+          }catch(error){if(isConnectionError(error))break;if(visible)say(error.message,'error');}
+          finally{deletingTracks.delete(item.trackId);}
+        }
+      })().finally(()=>pendingDeletionFlush=null);
+      return pendingDeletionFlush;
+    }
+    async function discardTrack(track){
+      const id=String(track.id||'');
+      if(!id||deletingTracks.has(id))return 'El audio se está eliminando.';
+      const remote=!!track.remote&&!track.localOnly;
+      let pending=remote&&initiator.data?.setup?.state!=='ready';
+      deletingTracks.add(id);
+      try{
+        if(remote&&!pending){
+          try{await deleteTrackOnPc(id);}
+          catch(error){if(!isConnectionError(error))throw error;pending=true;}
+        }
+        await dbAction('assets','readwrite',store=>{
+          if(pending)store.put({id:'song-deletion:'+id,kind:'pending-song-deletion',trackId:id});
+          store.delete('song-edit:'+id);store.delete('song-original:'+id);
+          return store.delete(id);
+        });
+        hideTrack?.(id);remoteRevision++;remoteTracks=remoteTracks.filter(row=>row.id!==id);
+        if(savedUpload?.id===id)savedUpload=null;
+        if(active?.id===id){
+          player.pause();player.removeAttribute('src');player.load();
+          if(sourceURL)URL.revokeObjectURL(sourceURL);
+          sourceURL='';active=null;find('source-name').textContent='Elegí o subí un audio para escucharlo y editarlo.';
+        }
+        await library();await refreshSongs({deletedId:id}).catch(()=>{});sync();
+        return pending?'Audio descartado. Se borrará de tu PC al conectar el iniciador.':'Audio eliminado.';
+      }finally{deletingTracks.delete(id);}
+    }
     async function library(){
       const seq=++gallerySeq;
-      const assets=await dbAction('assets','readonly',store=>store.getAll()).catch(()=>[]),local=assets.filter(a=>a.kind==='ai-music19'),entries=new Map(local.map(t=>[t.id,t]));
+      const assets=await dbAction('assets','readonly',store=>store.getAll()).catch(()=>[]);
+      for(const item of assets)if(item.kind==='pending-song-deletion')hideTrack?.(item.trackId);
+      const local=assets.filter(a=>a.kind==='ai-music19'),entries=new Map(local.map(t=>[t.id,t]));
       for(const t of remoteTracks){
         const previous=entries.get(t.id);
         entries.set(t.id,{...previous,...t,request:{...previous?.request,...t.request,saved:t.request?.saved||previous?.request?.saved},
@@ -942,6 +1005,7 @@
         }),
         edit:t=>action('Abriendo el audio…',async()=>{await editTrack(t);say('');}),
         download:track=>openSongDownload(track,{helperFetch,readTrack,tools}),
+        discard:async track=>{try{say(await discardTrack(track),'success');}catch(error){say(error.message,'error');}},
         classify:track=>action('Moviendo el audio…',async()=>{const root=uploadRoots([...libraryEntries.values()]).get(String(track.id))||String(track.id),request={...track.request,uploadRootId:root,origin:'uploaded'};await saveOriginal({...track,request},track.name,{uploadRootId:root,origin:'uploaded'});originTab='uploaded';for(const b of dialog.querySelectorAll('[data-origin]'))b.setAttribute('aria-selected',String(b.dataset.origin===originTab));await library();}),variant:(track,sameBeat)=>action('Abriendo una nueva versión…',()=>openVariant(track,sameBeat))});
     }
     async function saveOriginal(t,name,extra={}){
@@ -1035,11 +1099,8 @@
         void initiator.check();return {...result,layers};
       }
       async function removeProduction(id){
-        const entry=libraryEntries.get(id)||await dbAction('assets','readonly',s=>s.get(id));
-        if(entry?.remote&&!entry.localOnly){await connect();await api('/delete',jsonPost({id}));}
-        await dbAction('assets','readwrite',s=>{s.delete('song-edit:'+id);s.delete('song-original:'+id);return s.delete(id);});
-        remoteRevision++;remoteTracks=remoteTracks.filter(t=>t.id!==id);
-        await library();await refreshSongs({deletedId:id}).catch(()=>{});
+        const entry=libraryEntries.get(id)||await dbAction('assets','readonly',store=>store.get(id));
+        if(entry)await discardTrack(entry);
       }
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         hasUploadedSource:uploadRoots([...libraryEntries.values(),source]).has(String(source.id)),
@@ -1197,22 +1258,7 @@
           if(!(status.songApi>=2))throw Error('Descargá y abrí el iniciador actualizado para exportar MP3.');
           return (await request('/mp3',{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav},180000)).blob();
         },
-        onDelete:async()=>{
-          if(source.remote&&!source.localOnly){
-            await connect();
-            await api('/delete',jsonPost({id:source.id}));
-          }
-          await dbAction('assets','readwrite',s=>{s.delete(draftKey);return s.delete(source.id);});
-          remoteRevision++;
-          remoteTracks=remoteTracks.filter(track=>track.id!==source.id);
-          if(savedUpload?.id===source.id)savedUpload=null;
-          if(active?.id===source.id){
-            player.pause();player.removeAttribute('src');player.load();
-            if(sourceURL)URL.revokeObjectURL(sourceURL);
-            sourceURL='';active=null;find('source-name').textContent='Elegí o subí un audio para escucharlo y editarlo.';
-          }
-          await library();await refreshSongs({deletedId:source.id}).catch(()=>{});sync();say('Audio borrado.','success');
-        },
+        onDelete:async()=>{say(await discardTrack(source),'success');},
         onApply});
     }
     async function saveBlob(t,blob,parentId=''){
@@ -1358,6 +1404,7 @@
     player.onpause=player.onended=syncAudioPlayback;
     recordPlayer.onplay=()=>player.pause();
     initiator.subscribe(data=>{
+      if(data?.audioApi===2&&data.setup?.state==='ready')void flushPendingDeletions().catch(error=>{if(visible)say(error.message,'error');});
       if(!visible&&!song.id)return;
       sync();
       const available=data?.audioApi===2&&data.setup?.state==='ready';
@@ -1379,7 +1426,7 @@
       renderLyrics().catch(()=>{find('lyrics-library').textContent='No se pudieron cargar tus letras. Volvé a abrir el Estudio.';});
     }
     sync();
-    return {editTrack,activate,deactivate,renameTrack:async(track,name)=>{name=name.trim();if(!name||name.length>100)throw Error('Escribí un nombre de hasta 100 caracteres.');await saveOriginal(track,name);}};
+    return {editTrack,activate,deactivate,discardTrack,renameTrack:async(track,name)=>{name=name.trim();if(!name||name.length>100)throw Error('Escribí un nombre de hasta 100 caracteres.');await saveOriginal(track,name);}};
   }
   window.SalmosAudioStudio={install,createSongJob,isConnectionError,songTiming,songTimingError,songTimingText,durationText,
     maxSongDuration,monitorInitiator,generationBar,generationState,createSongFilter,renderSongGallery,
