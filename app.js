@@ -297,6 +297,51 @@
     } catch {}
     return null;
   }
+  const knownVisitSources={
+    instagram:'instagram',ig:'instagram',facebook:'facebook',fb:'facebook',whatsapp:'whatsapp',
+    wa:'whatsapp',google:'google',tiktok:'tiktok',youtube:'youtube',newsletter:'newsletter',pinterest:'pinterest'
+  };
+  function storefrontVisitSource(){
+    const utm=new URLSearchParams(location.search).get('utm_source')?.trim().toLowerCase();
+    if(Object.hasOwn(knownVisitSources,utm))return knownVisitSources[utm];
+    if(!document.referrer)return '';
+    try{
+      const host=new URL(document.referrer).hostname.toLowerCase();
+      if(!host||host===location.hostname||host==='salmos.com.ar'||host.endsWith('.salmos.com.ar'))return '';
+      for(const [domain,channel] of [['instagram.com','instagram'],['facebook.com','facebook'],['fb.com','facebook'],['whatsapp.com','whatsapp'],['wa.me','whatsapp'],['youtube.com','youtube'],['youtu.be','youtube'],['tiktok.com','tiktok'],['pinterest.com','pinterest']]){
+        if(host===domain||host.endsWith('.'+domain))return channel;
+      }
+      return /^(.+\.)?google\.[a-z.]+$/.test(host)?'google':host;
+    }catch{return '';}
+  }
+  let pendingVisitSource=storefrontVisitSource(),storefrontVisit;
+  const recordedStoreActivity=new Map();
+  function recordStoreActivity(section,productId=0){
+    const user=state.auth.user;
+    if(!user||state.storeOrderEditor?.enabled)return;
+    const at=Date.now();
+    if(!storefrontVisit){
+      try{storefrontVisit=JSON.parse(sessionStorage.getItem('salmos-store-visit')||'null');}catch{}
+    }
+    if(!storefrontVisit||storefrontVisit.uid!==user.uid||at-storefrontVisit.at>=1800000||
+      pendingVisitSource&&storefrontVisit.source!==pendingVisitSource){
+      storefrontVisit={uid:user.uid,id:crypto.randomUUID(),source:pendingVisitSource,at};
+      recordedStoreActivity.clear();
+    }
+    pendingVisitSource='';storefrontVisit.at=at;
+    try{sessionStorage.setItem('salmos-store-visit',JSON.stringify(storefrontVisit));}catch{}
+    const key=storefrontVisit.id+'|'+section+'|'+productId;
+    if(at-(recordedStoreActivity.get(key)||0)<60000)return;
+    recordedStoreActivity.set(key,at);
+    void authApi('/api/account/activity',{method:'POST',body:JSON.stringify({
+      visitId:storefrontVisit.id,source:storefrontVisit.source,section,productId
+    })}).catch(()=>{if(recordedStoreActivity.get(key)===at)recordedStoreActivity.delete(key);});
+  }
+  function recordStoreSection(){
+    recordStoreActivity(state.wholesaleMode?'mayorista':state.homeCollection||
+      (state.storefrontCatalog||state.query?'catalogo':'tienda'));
+  }
+
   async function initFirebaseAuth() {
     if (!cfg.FIREBASE_CONFIG?.apiKey) { state.auth.ready=true; return; }
     try {
@@ -325,6 +370,7 @@
           state.auth.profile=null;state.auth.favoriteIds=new Set();state.auth.addresses=[];state.auth.orders=[];
         }
         state.paymentApprovedReturn=false;
+        if(user&&state.selectedProduct?.id)recordStoreActivity('producto',Number(state.selectedProduct.id));
         renderAuthButtons();renderProducts();renderFeatured();renderAccountPanel();
       });
     } catch(err) {
@@ -456,7 +502,7 @@
         <h3>Ingresá con Google</h3>
         <p>Tu cuenta es opcional. Podés comprar sin registrarte; al ingresar guardamos favoritos, carrito, pedidos y direcciones para usarlos en cualquier dispositivo.</p>
         <button class="btn btn-primary full" id="googleSignInBtn">Continuar con Google</button>
-        <div class="notice">SALMOS no administra contraseñas. El único ingreso de clientes es mediante Google.</div>
+        <div class="notice">SALMOS no administra contraseñas. El único ingreso de clientes es mediante Google. Con tu cuenta abierta, SALMOS registra el acceso, la procedencia disponible y los productos que visitás.</div>
       </div>`;return;
     }
     const u=state.auth.user,p=state.auth.profile||{};
@@ -1050,6 +1096,7 @@
   }
 
   function renderProducts() {
+    recordStoreSection();
     window.SalmosHome?.render();
     if(!state.storeProductsLoaded)return;
     if(window.SalmosHome?.isHome()){qs('#productos')?.classList.add('hidden');qs('#porPedido')?.classList.add('hidden');renderStoreOrderControls();return;}
@@ -1092,8 +1139,8 @@
   async function openProduct(id,options={}){
     state.selectedProductPhotoGroup=options.photoGroup||null;
     const sequence=++productOpenSequence,cached=productDetailCache.get(String(id)),fresh=cached&&Date.now()-cached.at<20000,catalog=state.products.find(product=>Number(product.id)===Number(id)||product.slug===String(id)),initial=cached?.item||catalog||{id,name:'Producto',images:[]};
-    state.productDetailLoading=!fresh;state.productDetailError='';selectProductDetail(initial,options);renderProductModal();openModal('#productModal');if(options.updatePath!==false&&initial.slug)setProductPath(initial);if(fresh)return cached.item;
-    try{const product=await requestProductDetails(id);if(sequence!==productOpenSequence||!state.selectedProduct||!qs('#productModal').classList.contains('open'))return product;state.productDetailLoading=false;selectProductDetail(product,options);renderProductModal();if(options.updatePath!==false)setProductPath(product);return product;}
+    state.productDetailLoading=!fresh;state.productDetailError='';selectProductDetail(initial,options);renderProductModal();openModal('#productModal');if(options.updatePath!==false&&initial.slug)setProductPath(initial);if(fresh){recordStoreActivity('producto',Number(cached.item.id));return cached.item;}
+    try{const product=await requestProductDetails(id);if(sequence!==productOpenSequence||!state.selectedProduct||!qs('#productModal').classList.contains('open'))return product;state.productDetailLoading=false;selectProductDetail(product,options);renderProductModal();if(options.updatePath!==false)setProductPath(product);recordStoreActivity('producto',Number(product.id));return product;}
     catch(error){if(sequence!==productOpenSequence||!state.selectedProduct||!qs('#productModal').classList.contains('open'))return null;state.productDetailLoading=false;state.productDetailError=error.message||'No se pudieron cargar las opciones.';renderProductModal();return null;}
   }
 

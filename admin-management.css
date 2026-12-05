@@ -202,3 +202,11 @@ body dialog.settings-editor38 .toggle-label{display:flex!important;align-items:c
 body dialog.settings-editor38 .toggle-label input[type=checkbox]{width:16px;height:16px;flex:0 0 16px;margin:0}
 body dialog.settings-editor38 .field.full{grid-column:1/-1}
 #couponEditorTitle[hidden]{display:none!important}
+
+.client-account-activity { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.client-account-activity h3, .client-account-activity h4 { margin: 0 0 8px; }
+.client-account-overview { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; font-size: .88rem; overflow-wrap: anywhere; }
+.client-account-overview > strong { flex-basis: 100%; }
+.client-account-overview span, .client-activity-list span { color: var(--muted); }
+.client-activity-list { list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow: auto; }
+.client-activity-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: .85rem; }

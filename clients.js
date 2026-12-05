@@ -10,9 +10,44 @@
   function visible(){return items.filter(c=>['search','locality','province','zone'].every(key=>!filters[key]||norm(key==='search'?[c.name,c.phone,c.email,c.address,c.locality,c.province,c.zone].join(' '):c[key]).includes(norm(filters[key]))));}
   function rows(){const host=$('#clientDirectoryRows');if(!host)return;host.innerHTML=visible().map(c=>`<article class="client-row client-card"><label class="client-select client-card-check"><input type="checkbox" data-client-select="${c.id}" ${selected.has(c.id)?'checked':''} aria-label="Marcar ${esc(c.name)}"></label><button class="client-open" type="button" data-client-edit="${c.id}"><strong>${esc(c.name)}</strong><span>${esc(c.phone)}${c.email?' · '+esc(c.email):''}</span><span>${esc([c.address,c.locality,c.province,c.zone].filter(Boolean).join(' · '))}</span><span>${esc(c.usual_shipping)} · ${ctx.money(c.last_shipping_cost_cents)}</span></button><button type="button" class="client-movements-button" data-client-movements="${c.id}"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Movimientos · ${(c.orders||[]).length}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></article>`).join('')||'<p class="muted">Sin clientes en este filtro.</p>';const btn=$('[data-client-select-all]');if(btn)btn.textContent=visible().length&&visible().every(c=>selected.has(c.id))?'Desmarcar todos':'Marcar todos';const offer=$('[data-client-offer]');if(offer)offer.disabled=!visible().some(c=>selected.has(c.id));const remove=$('[data-client-delete-selected]');if(remove)remove.disabled=!visible().some(c=>selected.has(c.id));}
   async function render(){await load();$('#adminContent').innerHTML=`<div class="admin-section-head"><div class="admin-actions"><button type="button" class="btn btn-ghost" data-client-select-all>Marcar todos</button><button type="button" class="btn btn-primary" data-client-new>+ Cliente</button><button type="button" class="btn btn-ghost" data-client-import><i class="fa-solid fa-address-book" aria-hidden="true"></i> Importar contactos</button><button type="button" class="btn btn-primary" data-client-offer>Oferta por WhatsApp</button><button type="button" class="icon-btn" data-client-delete-selected aria-label="Eliminar clientes marcados" title="Eliminar clientes marcados"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div><div class="client-filters">${[['search','Buscar nombre / teléfono'],['locality','Localidad'],['province','Provincia'],['zone','Zona']].map(([key,label])=>`<label class="field">${label}<input class="input" data-client-filter="${key}" ${key!=='search'?`list="client-filter-${key}"`:''} value="${esc(filters[key]||'')}" type="search">${key!=='search'?`<datalist id="client-filter-${key}">${[...new Set(items.map(c=>c[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')).map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`:''}</label>`).join('')}</div><section id="clientDirectoryRows"></section>`;rows();}
+  const activitySections={tienda:'Tienda',catalogo:'Catálogo',mayorista:'Mayoristas',producto:'Producto',
+    hombre:'Hombre',mujer:'Mujer',kids:'Kids',gorras:'Gorras',tazas:'Tazas y vasos',libros:'Libros',
+    agendas:'Agendas',actividades:'Actividades',figuritas:'Álbum de figuritas',colorear:'Para colorear',
+    animales:'Animales por tomos',cuadernos:'Cuadernos','otros-libros':'Otros libros'};
+  const activitySources={instagram:'Instagram',facebook:'Facebook',whatsapp:'WhatsApp',google:'Google',
+    tiktok:'TikTok',youtube:'YouTube',newsletter:'Correo',pinterest:'Pinterest'};
+  const activityDateFormat=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
+  function activityDate(value){
+    if(!value)return 'Sin registro';
+    const date=new Date(typeof value==='number'?value*1000:/^\d{4}-\d{2}-\d{2} \d{2}:/.test(value)?value.replace(' ','T')+'Z':value);
+    return Number.isNaN(date.valueOf())?'Sin registro':activityDateFormat.format(date);
+  }
+  async function customerActivity(host,id){
+    try{
+      const {accounts=[],activity=[]}=await ctx.api('/api/admin/clients/'+id+'/activity',{cache:'no-store'});
+      if(!host.isConnected)return;
+      if(!accounts.length){host.textContent='Sin cuenta de Google vinculada.';return;}
+      const overview=accounts.map(account=>`<div class="client-account-overview">
+        <strong>${esc(account.display_name||account.email)}</strong><span>${esc(account.email)}</span>
+        <span>Alta en SALMOS <b>${esc(activityDate(account.created_at))}</b></span>
+        <span>Último acceso registrado <b>${esc(activityDate(account.last_login_at))}</b></span>
+        ${Number(account.last_google_auth_at)>0?`<span>Último inicio con Google <b>${esc(activityDate(Number(account.last_google_auth_at)))}</b></span>`:''}
+      </div>`).join('');
+      const recent=activity.map(visit=>`<li><strong>${esc(visit.product_name||activitySections[visit.section]||'Tienda')}</strong>
+        <span>${esc(activitySources[visit.source]||visit.source||'Origen no informado')} · ${esc(activityDate(visit.last_seen))}</span></li>`).join('');
+      host.innerHTML=overview+(recent?`<h4>Visitas recientes</h4><ul class="client-activity-list">${recent}</ul>`:
+        '<p class="muted">Todavía no hay productos o secciones visitados con origen registrado.</p>');
+    }catch(error){if(host.isConnected)host.textContent='No se pudo cargar la actividad. '+error.message;}
+  }
   async function edit(client=null,onSave=null){const el=dialog('clientEditDialog',client?'Editar cliente':'Agregar cliente'),body=el.querySelector('.dialog-body');body.innerHTML=`<form id="clientEditForm"><div class="form-grid">${fields.map(([key,label])=>`<label class="field">${label}<input class="input" name="${key}" value="${esc(client?.[key])}" ${key==='name'?'required maxlength="160"':'maxlength="500"'} type="${key==='email'?'email':key==='phone'?'tel':'text'}" ${key==='phone'?'placeholder="+54 9 …"':''}></label>`).join('')}<label class="field">Último costo de envío ($)<input class="input" name="shippingCost" type="number" min="0" step=".01" value="${(client?.last_shipping_cost_cents||0)/100}"></label></div>${client?`<button type="button" class="btn btn-ghost client-edit-movements" data-client-movements="${client.id}"><i class="fa-solid fa-receipt"></i> Ver movimientos y ventas · ${(client.orders||[]).length}</button>`:''}<label class="field client-note-field">Nota<textarea class="input" name="notes" rows="3" maxlength="4000">${esc(client?.notes||'')}</textarea></label><div class="admin-actions"><button type="submit" class="btn btn-primary">Guardar</button>${client?'<button type="button" class="icon-btn" data-client-delete aria-label="Eliminar cliente"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>':''}</div><p role="status" class="client-form-status"></p></form>`;
     const form=body.querySelector('form');form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;const button=form.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.last_shipping_cost_cents=Math.round(Number(data.shippingCost)*100);if(client)data.revision=client.revision;const result=await ctx.api('/api/admin/clients'+(client?'/'+client.id:''),{method:client?'PATCH':'POST',body:JSON.stringify(data)});if(onSave)await onSave(result.item);el.close();if($('#clientDirectoryRows'))await render();ctx.toast('Cliente guardado','success');}catch(err){form.querySelector('[role=status]').textContent=err.message;}finally{button.disabled=false;}};
     if(client)body.querySelector('[data-client-delete]').onclick=async()=>{if(!confirm('¿Eliminar este cliente del directorio?'))return;try{await ctx.api('/api/admin/clients/'+client.id,{method:'DELETE',body:JSON.stringify({revision:client.revision})});selected.delete(client.id);el.close();await render();}catch(err){ctx.toast(err.message,'error');}};
+    if(client){
+      const activity=document.createElement('section');activity.className='client-account-activity';
+      activity.innerHTML='<h3>Cuenta y actividad en la tienda</h3><div data-client-activity role="status">Cargando actividad…</div>';
+      form.querySelector('.client-note-field').before(activity);
+      void customerActivity(activity.querySelector('[data-client-activity]'),client.id);
+    }
     el.showModal();form.elements.name.focus();
   }
   const saleDate=value=>{const text=String(value||''),date=new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(text)?text:text.replace(' ','T')+'Z');return Number.isNaN(date.getTime())?'—':date.toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});};
