@@ -18,7 +18,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 24
+SONG_API = 25
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 

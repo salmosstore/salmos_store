@@ -60,6 +60,27 @@
 .production-trim-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.production-trim-heading output{font-size:14px;font-weight:700;margin-right:auto}.production-trim-heading details{position:relative;font-size:13px}.production-trim-heading summary{cursor:pointer}.production-trim-heading details[open] .production-layer-range{position:absolute;right:0;top:28px;z-index:8;padding:12px;background:#44283c;border:1px solid #98627d;border-radius:14px;min-width:300px;box-shadow:0 10px 28px #0007}.production-model-note{font-size:13px;color:#f2d392}
 
 .audio-workflow-modal .audio-transport-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}.audio-range-duration,.production-reel-trim>output,.production-selection-status{font-variant-numeric:tabular-nums;font-weight:650}
+
+.audio-workflow-modal .production-playhead {
+  width: 22px; transform: translateX(-50%); border: 0; z-index: 6;
+}
+.production-playhead::before {
+  content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px;
+  transform: translateX(-50%); background: #ffe17a;
+}
+.audio-workflow-modal .audio-playhead-handle,
+.audio-workflow-modal .audio-playhead-handle:hover {
+  position: absolute; inset: 0; min-width: 0; min-height: 0; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  pointer-events: auto; cursor: ew-resize; touch-action: none;
+  clip-path: polygon(0 0,100% 0,100% 15px,65% 15px,65% 100%,35% 100%,35% 15px,0 15px);
+}
+.audio-playhead-handle::before {
+  content: ""; position: absolute; top: 0; left: 50%; width: 12px; height: 13px;
+  transform: translateX(-50%); background: #ffe17a;
+  clip-path: polygon(0 0,100% 0,100% 55%,50% 100%,0 55%);
+}
+.audio-playhead-handle:focus-visible::before { background: #fff; }
 .audio-production .production-center:has(.production-reel-preview:not([hidden])){display:grid;grid-template-columns:clamp(170px,24%,300px) minmax(0,1fr);gap:14px;align-items:start}
 .audio-production .production-center:has(.production-reel-preview[hidden]){grid-template-columns:minmax(0,1fr)}
 .audio-production .production-reel-preview:not([hidden]){width:100%;align-self:start;position:sticky;top:0;margin:0}

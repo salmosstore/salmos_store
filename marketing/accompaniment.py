@@ -117,7 +117,84 @@ def analyse(source, mono_path, binary, bpm=None, key=None, first_beat=None):
     else:
         candidates=[(float(np.dot(histogram,np.roll(profile,tonic)))/(np.linalg.norm(profile)+1e-8),tonic,mode==1) for mode,profile in enumerate(profiles) for tonic in range(12)]
         _,tonic,minor=max(candidates)
-    return {'bpm':round(float(bpm),1),'confidence':round(confidence,3),'estimated':confidence<.18,'beats':beats,'tonic':int(tonic),'minor':bool(minor),'key':NOTES[tonic]+(' menor' if minor else ' mayor'),'pitch':pitch,'rms':level,'hop':hop/sr,'frameOffset':n/(2*sr),'duration':duration}
+    return {'bpm':round(float(bpm),1),'confidence':round(confidence,3),'estimated':confidence<.18,'beats':beats,'tonic':int(tonic),'minor':bool(minor),'key':NOTES[tonic]+(' menor' if minor else ' mayor'),'pitch':pitch,'rms':level,'onsets':flux,'hop':hop/sr,'frameOffset':n/(2*sr),'duration':duration}
+
+
+def backing_grid(analysis, style):
+    """Estimate a shared pulse for the band and nudge it only on repeated evidence."""
+    preferred_bpm = {'rock':110,'urban':96,'ballad':78,'gospel':96,'worship':76,'reggae':84}[style]
+    hop = analysis['hop']
+    peak_level = float(np.max(analysis['rms']))
+    first_active = np.flatnonzero(analysis['rms']>max(min(.003,.45*peak_level),.06*peak_level))[0]
+    onset = analysis['onsets']
+    onset = np.maximum(0, onset-np.percentile(onset, 72))
+    scale = max(1e-8, float(np.percentile(onset[onset>0], 90))) if np.any(onset>0) else 1
+    strength = np.minimum(1, np.sqrt(onset/scale))
+    strength = np.convolve(strength, [.1,.2,.4,.2,.1], mode='same')[:len(onset)]
+    frames = np.arange(len(strength))
+
+    # Several repetitions distinguish the pulse from short syllables within a beat.
+    periods = np.arange(60/(175*hop), 60/(56*hop), .10, dtype=float)
+    lag = np.arange(1, min(len(strength)//2, int(periods[-1]*6)+2))
+    centered = strength-strength.mean()
+    energy = max(float(centered@centered), 1e-8)
+    fft_size = 1 << (2*len(centered)-1).bit_length()
+    power = np.abs(np.fft.rfft(centered,fft_size))**2
+    correlation = np.fft.irfft(power,fft_size)[lag]/energy
+    if len(correlation):
+        evidence = sum(weight*np.interp(periods*multiple, lag, correlation, right=0)
+                       for multiple,weight in enumerate((.48,.22,.13,.08,.05,.04),1))
+        preference = .07*np.abs(np.log2(60/(periods*hop*preferred_bpm)))
+        score = evidence-preference
+        winner = int(np.argmax(score))
+        period = float(periods[winner])
+        confidence = float(evidence[winner])
+    else:
+        period,confidence = 60/(preferred_bpm*hop),0.
+    estimated = confidence<.16 or len(strength)<period*5
+    if estimated:
+        # Sparse a cappella has no reliable meter. Use a quiet, regular support.
+        period = 60/(preferred_bpm*hop)
+
+    # Establish the phase at the start of the performance. Earlier notes are
+    # weighted enough to break ties between a beat and its offbeat.
+    first = max(0, first_active-round(period*.25))
+    phases = np.arange(first, first+period, .20)
+    count = min(16, max(1, int((len(strength)-first)/period)))
+    probe = phases[:,None]+np.arange(count)*period
+    hits = np.interp(probe, frames, strength, right=0)
+    weights = np.linspace(1.5,1,count)
+    fit = hits@weights
+    if not np.any(fit):
+        at = float(first_active)
+    else:
+        # When other phases explain the accents equally well, start at the
+        # earlier one so syncopated entrances don't reset the whole pattern.
+        best = np.flatnonzero(fit>=fit.max()*.98)[0]
+        at = float(phases[best])
+
+    beats = []
+    residuals = []
+    correction = 0.
+    while (at*hop+analysis['frameOffset'])<analysis['duration']:
+        beats.append(at*hop+analysis['frameOffset'])
+        low,high = max(0,round(at-.17*period)),min(len(strength),round(at+.17*period)+1)
+        peak = low+int(strength[low:high].argmax()) if high>low else low
+        residuals.append(peak-at if high>low and strength[peak]>.28 else None)
+        nearby = [r for r in residuals[-5:] if r is not None]
+        # A lone loud consonant cannot move the guitar or drum grid.
+        adjustment = 0.
+        if not estimated and len(nearby)>=3:
+            middle = float(np.median(nearby))
+            spread = float(np.median(np.abs(np.array(nearby)-middle)))
+            if spread<period*.075:
+                adjustment = float(np.clip(.45*middle,-.055*period,.055*period))
+        correction = .45*correction+.55*adjustment
+        at += period+correction
+
+    if not beats:
+        beats = [min(first_active*hop,analysis['duration']*.5)]
+    return {'beats':beats,'bpm':round(60/(period*hop),1),'confidence':round(confidence,3),'estimated':estimated}
 
 
 def load_samples(archive):
@@ -161,9 +238,14 @@ def arrangement_chords(analysis):
     return chords[::-1]
 
 
-def arrange_tracks(analysis, length, archive, style):
+def arrange_tracks(analysis, length, archive, style, steady_backing=False):
     drums=np.zeros(length,dtype='float32');guitar=np.zeros(length,dtype='float32')
     bank=load_samples(archive);chords=arrangement_chords(analysis);notes=[]
+    if steady_backing:
+        for key, sample in bank.items():
+            attack=np.flatnonzero(np.abs(sample)>np.max(np.abs(sample))*.045)
+            if len(attack):
+                bank[key]=sample[max(0,min(round(.15*RATE),int(attack[0])-round(.003*RATE))):]
     def place(target,sample,at,gain):
         first=max(0,round(at*RATE));end=min(length,first+len(sample))
         if end>first:target[first:end]+=sample[:end-first]*gain
@@ -187,15 +269,21 @@ def arrange_tracks(analysis, length, archive, style):
         if kick:place(drums,bank['kick'],at,.95)
         if snare:place(drums,bank['snare'],at,.65)
         for half in [0,.5]:place(drums,bank['hat'],at+half*beat,.16 if half else .22)
-        if style=='rock' and phase==2:place(drums,bank['kick'],at+beat*.5,.45)
+        if style=='rock' and phase==2 and (not steady_backing or not analysis['estimated']):place(drums,bank['kick'],at+beat*.5,.45)
         root,third=chords[min(len(chords)-1,i//4)];base=40+(root-40)%12
         chord=[base,base+7,base+12] if style=='rock' else [base,base+third,base+7]
-        times=[(at, .80)] if style=='rock' and phase in (0,2) else [(at,.38)] if style=='rock' else [(at,.65),(at+beat*.5,.26)] if style in ('urban','gospel') else [(at,.60)]
-        if style=='reggae':times=[(at+beat*.5,.70)]
-        if style in ('ballad','worship') and phase%2:times=[]
-        for when,gain in times:
-            hold=beat*(1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8)
-            for j,midi in enumerate(chord):place(guitar,guitar_note(midi,hold),when+j*.012,gain/3)
+        if steady_backing and (style=='rock' or analysis['estimated']):
+            # Let chords ring over the backbeat. With weak tempo evidence,
+            # accent only the opening of the measure.
+            strokes = [(at,.82,1.8)] if phase==0 else [(at,.55,1.45)] if phase==2 and not analysis['estimated'] else []
+        else:
+            times=[(at, .80)] if style=='rock' and phase in (0,2) else [(at,.38)] if style=='rock' else [(at,.65),(at+beat*.5,.26)] if style in ('urban','gospel') else [(at,.60)]
+            if style=='reggae':times=[(at+beat*.5,.70)]
+            if style in ('ballad','worship') and phase%2:times=[]
+            hold=1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8
+            strokes=[(when,gain,hold) for when,gain in times]
+        for when,gain,hold in strokes:
+            for j,midi in enumerate(chord):place(guitar,guitar_note(midi,hold*beat),when+j*.012,gain/3)
             notes.append({'time':round(when,3),'root':int(root),'minor':third==3})
     return drums,guitar,chords,notes,electric
 
@@ -206,22 +294,19 @@ def render_sampled_layers(source, folder, archive, binary, style, report):
         raise ValueError('La base liviana no está disponible para ese género.')
     report('Detectando el pulso y la tonalidad de tu voz…', .15)
     analysis=analyse(source,folder/'analisis-voz.wav',binary)
+    analysis.update(backing_grid(analysis,style))
     with wave.open(str(source),'rb') as original:
         seconds=original.getnframes()/original.getframerate()
     length=round(seconds*RATE)
-    period=60/analysis['bpm']
-    beats=analysis['beats']
-    # Keep the detected beat grid through the lead-in and tail of the recording.
-    beats=[*reversed(np.arange(beats[0]-period,0,-period)),*beats,*np.arange(beats[-1]+period,seconds,period)]
-    analysis['beats']=beats
-    report('Grabando batería y guitarra en capas separadas…', .48)
-    drums,guitar,_,_,electric=arrange_tracks(analysis,length,archive,style)
-    rhythms=[round(float(at),4) for at in beats if 0<=at<seconds]
+    report('Alineando batería y guitarra al mismo pulso…', .48)
+    drums,guitar,_,notes,electric=arrange_tracks(analysis,length,archive,style,steady_backing=True)
+    beats=[round(float(at),4) for at in analysis['beats'] if 0<=at<seconds]
     import soundfile as sf
-    instruments=(('drums','Batería',drums,.60),('guitar','Guitarra eléctrica' if electric else 'Guitarra acústica',guitar,.48))
+    instruments=(('drums','Batería',drums,.60,beats),
+                 ('guitar','Guitarra eléctrica' if electric else 'Guitarra acústica',guitar,.38,[note['time'] for note in notes]))
     voice_level=max(.025,float(np.percentile(analysis['rms'],80)))
     layers=[]
-    for key,name,track,ratio in instruments:
+    for key,name,track,ratio,times in instruments:
         block=RATE//10
         levels=np.array([np.sqrt(np.mean(track[i:i+block]**2)) for i in range(0,length,block)])
         audible=levels[levels>.001]
@@ -234,7 +319,7 @@ def render_sampled_layers(source, folder, archive, binary, style, report):
         filename=key+'-base.flac'
         sf.write(folder/filename,track,RATE,subtype='PCM_24',format='FLAC')
         layers.append({'key':key,'name':name,'file':filename,'kind':'instrument','origin':'sampled-backing',
-                       'duration':length/RATE,'beats':rhythms})
+                       'duration':length/RATE,'beats':beats,'events':times})
     if not layers:
         raise RuntimeError('No se obtuvo una base audible para esta grabación.')
     return layers,analysis['bpm'],analysis['estimated']
