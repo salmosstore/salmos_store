@@ -127,20 +127,23 @@
         panel.append(anchor);dialog.append(panel);
         const control=openColor={trigger,panel,abort:new AbortController(),picker:null};
         trigger.setAttribute('aria-expanded','true');
+        const eyedropper=button('',()=>void pickColor(input,control),'plate-color-eyedropper');
+        eyedropper.title='Cuentagotas';eyedropper.setAttribute('aria-label','Cuentagotas');
+        eyedropper.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5 2.6-2.6a3.5 3.5 0 0 1 5 5L19 10M12 5l7 7m-5-5L4 17l-1 4 4-1L17 10"/></svg>';
         if(window.Pickr){
           const picker=window.Pickr.create({el:anchor,container:panel,useAsButton:true,inline:true,showAlways:true,
             theme:'nano',default:input.value,components:{preview:true,hue:true,interaction:{input:true}}});
           control.picker=picker;
+          panel.querySelector('.pcr-color-preview').append(eyedropper);
           picker.on('init',()=>{if(openColor===control)positionColor(control);});
           picker.on('change',color=>applyColor(input,color.toHEXA().toString().slice(0,7)));
         }else{
+          const row=node('div','plate-color-fallback'),sample=node('span','plate-color-sample');
           const hex=node('input');hex.value=input.value;hex.setAttribute('aria-label','Color hexadecimal');
-          hex.oninput=()=>applyColor(input,hex.value);panel.append(hex);
+          sample.style.backgroundColor=input.value;
+          hex.oninput=()=>{applyColor(input,hex.value);sample.style.backgroundColor=input.value;};
+          row.append(sample,eyedropper,hex);panel.append(row);
         }
-        const tools=node('div','plate-color-pop-tools');
-        const eyedropper=button('Cuentagotas',()=>void pickColor(input,control));
-        const done=button('Listo',()=>{closeColor();trigger.focus({preventScroll:true});});
-        tools.append(eyedropper,done);panel.append(tools);
         positionColor(control);
       },'plate-color-trigger519');
       trigger.title=title;trigger.setAttribute('aria-label',title);trigger.setAttribute('aria-expanded','false');
