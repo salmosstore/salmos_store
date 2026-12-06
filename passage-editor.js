@@ -41,7 +41,7 @@
     const appearance={color:'#fff0f2',opacity:93,fontId:'gf-lora',bold:false,italic:false,underline:false,textColor:'#402437',fontSize:54,rect:{x:.07,y:.073,w:.86,h:.85},colors:['#fff0f4','#edb4d0','#c8c0ef','#728cae'],gradient:'vertical'};
     try{const saved=options.composition?options.composition.appearance:JSON.parse(localStorage.getItem('salmos-passage-wrapper')||'null');for(const key of ['color','textColor'])if(/^#[0-9a-f]{6}$/i.test(saved?.[key]||''))appearance[key]=saved[key];if(Number.isFinite(saved?.opacity))appearance.opacity=clamp(saved.opacity,0,100);if(fonts.some(f=>f.id===saved?.fontId))appearance.fontId=saved.fontId;for(const key of ['bold','italic','underline'])appearance[key]=saved?.[key]===true;if(Number.isFinite(saved?.fontSize))appearance.fontSize=clamp(saved.fontSize,24,96);const r=saved?.rect;if(r&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>=.2&&r.h>=.2&&r.x>=0&&r.y>=0&&r.x+r.w<=1&&r.y+r.h<=1)appearance.rect={...r};if(Array.isArray(saved?.colors)&&saved.colors.length===4&&saved.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)))appearance.colors=saved.colors;if(gradientTypes.some(([id])=>id===saved?.gradient))appearance.gradient=saved.gradient;}catch{}
     const initial={id:'nina',name:'La niña de sus ojos',src:new URL('admin-nina-ojos-bg.png',document.baseURI).href};
-    let art=initial,background=null,mode='background',backgroundMode='gradient',selected='text',library=[],baseLibrary=[],filter='',turn=0,timer,latest,drag,picking=-1,stickerInitialized=false;
+    let art=initial,background=null,mode='background',backgroundMode='gradient',selected='text',library=[],baseLibrary=[],filter='',turn=0,timer,latest,drag,picking=null,stickerInitialized=false;
     const stickerDefault={x:.285,y:.05,w:.43,h:.43};
     const stickers=[];
     let activeSticker=null,paintedArtwork=[];
@@ -75,21 +75,90 @@
     const fontGallery=node('div','passage-fonts');fontGallery.setAttribute('aria-label','Fuentes SALMOS');
     for(const font of fonts){const b=button(font.name,()=>{appearance.fontId=font.id;for(const item of fontGallery.children)item.setAttribute('aria-pressed',String(item===b));update();},'passage-font');b.dataset.passageFont=font.id;b.style.fontFamily='"'+font.family+'"';b.title=font.name;b.setAttribute('aria-pressed',String(font.id===appearance.fontId));fontGallery.append(b);}
     settings.append(heading('Fuente'),fontGallery);const styles=node('div','passage-style-buttons');for(const [key,label]of [['bold','Negrita'],['italic','Cursiva'],['underline','Subrayado']]){const b=button(label,()=>{appearance[key]=!appearance[key];b.setAttribute('aria-pressed',String(appearance[key]));update();});b.dataset.passageStyle=key;b.setAttribute('aria-pressed',String(appearance[key]));styles.append(b);}settings.append(styles);
-    let openColor=null;
-    function closeColor(){const current=openColor;if(!current)return;openColor=null;current.trigger.setAttribute('aria-expanded','false');current.picker?.destroyAndRemove();current.panel.remove();}
-    function colorControl(input,title){
-      const wrap=node('span','plate-color519'),trigger=button('',()=>{const same=openColor?.trigger===trigger;closeColor();if(same)return;
-        const panel=node('span','plate-color-pop519'),anchor=node('span');panel.append(anchor);wrap.append(panel);trigger.setAttribute('aria-expanded','true');
-        const control=openColor={trigger,panel,picker:null};
-        const apply=hex=>{if(/^#[a-f0-9]{6}$/i.test(hex)){input.value=hex;input.dispatchEvent(new Event('input',{bubbles:true}));}};
-        if(window.Pickr){const picker=window.Pickr.create({el:anchor,container:panel,useAsButton:true,inline:true,showAlways:true,theme:'nano',default:input.value,components:{preview:true,hue:true,interaction:{input:true}}});control.picker=picker;picker.on('change',color=>apply(color.toHEXA().toString().slice(0,7)));}
-        else{const hex=node('input');hex.value=input.value;hex.setAttribute('aria-label','Color hexadecimal');hex.oninput=()=>apply(hex.value);panel.append(hex);}
-        const done=button('Listo',()=>{closeColor();trigger.focus();});panel.append(done);
-      },'plate-color-trigger519');trigger.setAttribute('aria-label',title);trigger.setAttribute('aria-expanded','false');input.type='hidden';trigger.style.backgroundColor=input.value;
-      wrap.append(input,trigger);input.addEventListener('input',()=>trigger.style.backgroundColor=input.value);return wrap;
+    let openColor=null,refreshExpanded=null;
+    function closeColor(){
+      const previous=openColor;if(!previous)return;
+      openColor=null;previous.abort.abort();
+      previous.trigger.setAttribute('aria-expanded','false');
+      previous.picker?.destroyAndRemove();previous.panel.remove();
     }
-    dialog.addEventListener('pointerdown',e=>{if(openColor&&!openColor.trigger.contains(e.target)&&!openColor.panel.contains(e.target))closeColor();},true);
-    dialog.addEventListener('cancel',e=>{if(openColor){e.preventDefault();closeColor();}});
+    function applyColor(input,value){
+      if(!/^#[0-9a-f]{6}$/i.test(value))return;
+      input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    function cancelPicking(){
+      if(!picking)return;
+      const {trigger}=picking;picking=null;stage.classList.remove('picking-color');
+      status.textContent='Cuentagotas cancelado.';trigger.focus({preventScroll:true});
+    }
+    async function pickColor(input,control){
+      if(typeof window.EyeDropper==='function'){
+        try{
+          const result=await new window.EyeDropper().open({signal:control.abort.signal});
+          if(openColor!==control||!dialog.open)return;
+          control.picker?.setColor(result.sRGBHex,true);
+          applyColor(input,result.sRGBHex);closeColor();control.trigger.focus({preventScroll:true});
+          return;
+        }catch(error){if(error.name==='AbortError'||openColor!==control||!dialog.open)return;}
+      }
+      closeColor();
+      picking={input,trigger:control.trigger};stage.classList.add('picking-color');
+      status.textContent='Tocá un color de la imagen o del fondo. Escape cancela el cuentagotas.';
+    }
+    function positionColor(control){
+      const rect=control.trigger.getBoundingClientRect(),panel=control.panel;
+      const bounds=dialog.getBoundingClientRect(),viewport=window.visualViewport;
+      const top=Math.max(bounds.top,viewport?.offsetTop||0)+8;
+      const bottom=Math.min(bounds.bottom,viewport?viewport.height+viewport.offsetTop:innerHeight)-8;
+      const left=Math.max(8,bounds.left+8),right=Math.min(innerWidth,bounds.right)-8;
+      panel.style.left=clamp(rect.left,left,Math.max(left,right-panel.offsetWidth))+'px';
+      panel.style.maxHeight='';
+      const spaceAbove=rect.top-top-8,spaceBelow=bottom-rect.bottom-8;
+      const above=panel.offsetHeight>spaceBelow&&spaceAbove>spaceBelow;
+      panel.style.maxHeight=Math.max(0,above?spaceAbove:spaceBelow)+'px';
+      panel.style.top=(above?rect.top-panel.offsetHeight-8:rect.bottom+8)+'px';
+    }
+    function colorControl(input,title){
+      const wrap=node('span','plate-color519'),trigger=button('',()=>{
+        if(openColor?.trigger===trigger){closeColor();return;}
+        closeColor();cancelPicking();
+        const panel=node('div','plate-color-pop519'),anchor=node('span');
+        panel.setAttribute('role','group');panel.setAttribute('aria-label',title);
+        panel.append(anchor);dialog.append(panel);
+        const control=openColor={trigger,panel,abort:new AbortController(),picker:null};
+        trigger.setAttribute('aria-expanded','true');
+        if(window.Pickr){
+          const picker=window.Pickr.create({el:anchor,container:panel,useAsButton:true,inline:true,showAlways:true,
+            theme:'nano',default:input.value,components:{preview:true,hue:true,interaction:{input:true}}});
+          control.picker=picker;
+          picker.on('init',()=>{if(openColor===control)positionColor(control);});
+          picker.on('change',color=>applyColor(input,color.toHEXA().toString().slice(0,7)));
+        }else{
+          const hex=node('input');hex.value=input.value;hex.setAttribute('aria-label','Color hexadecimal');
+          hex.oninput=()=>applyColor(input,hex.value);panel.append(hex);
+        }
+        const tools=node('div','plate-color-pop-tools');
+        const eyedropper=button('Cuentagotas',()=>void pickColor(input,control));
+        const done=button('Listo',()=>{closeColor();trigger.focus({preventScroll:true});});
+        tools.append(eyedropper,done);panel.append(tools);
+        positionColor(control);
+      },'plate-color-trigger519');
+      trigger.title=title;trigger.setAttribute('aria-label',title);trigger.setAttribute('aria-expanded','false');
+      input.type='hidden';trigger.style.backgroundColor=input.value;
+      wrap.append(input,trigger);
+      input.addEventListener('input',()=>trigger.style.backgroundColor=input.value);
+      return wrap;
+    }
+    dialog.addEventListener('pointerdown',event=>{
+      if(openColor&&!openColor.trigger.contains(event.target)&&!openColor.panel.contains(event.target))closeColor();
+    },true);
+    dialog.addEventListener('scroll',event=>{
+      if(openColor&&!openColor.panel.contains(event.target))positionColor(openColor);
+    },true);
+    dialog.addEventListener('cancel',event=>{
+      if(openColor){event.preventDefault();const {trigger}=openColor;closeColor();trigger.focus({preventScroll:true});}
+      else if(picking){event.preventDefault();cancelPicking();}
+    });
     dialog.addEventListener('close',closeColor,{once:true});
     const controls=node('div','passage-value-controls');
     for(const [key,title,type,min,max]of [['textColor','Color del texto','color'],['fontSize','Tamaño de letra','number',24,96],['color','Color del recuadro','color'],['opacity','Opacidad del recuadro','range',0,100]]){
@@ -121,8 +190,13 @@
     stickerTools.append(heading('Stickers'),stickerShelf,moveStickerForward,removeSticker);
     settings.append(stickerTools);
     const backdropSettings=node('section','passage-backdrop-settings');backdropSettings.append(heading('Fondo detrás del sticker'));const backdropModes=node('div','passage-style-buttons'),colorMode=button('Crear con 4 colores',()=>{backgroundMode='gradient';syncBackdrop();update();}),galleryMode=button('Fondos SALMOS',()=>{backgroundMode='library';syncBackdrop();update();}),uploadBg=node('label','passage-upload','Subir fondo'),baseFile=node('input');baseFile.type='file';baseFile.accept=upload.accept;uploadBg.append(baseFile);backdropModes.append(colorMode,galleryMode,uploadBg);backdropSettings.append(backdropModes);
-    const colorBox=node('div','passage-color-box'),colorGrid=node('div','passage-gradient-colors'),colorInputs=[];
-    for(let i=0;i<4;i++){const label=node('label','','Color '+(i+1)),input=node('input'),sample=button('Cuentagotas',()=>{picking=i;stage.classList.add('picking-color');status.textContent='Tocá un color de la imagen o del fondo. Escape cancela el cuentagotas.';});input.type='color';input.value=appearance.colors[i];input.dataset.gradientColor=String(i);input.oninput=()=>{appearance.colors[i]=input.value;update();};colorInputs.push(input);label.append(input,sample);colorGrid.append(label);}
+    const colorBox=node('div','passage-color-box'),colorGrid=node('div','passage-gradient-colors');
+    for(let i=0;i<appearance.colors.length;i++){
+      const title='Color '+(i+1),field=node('div','passage-gradient-color',title),input=node('input');
+      input.type='color';input.value=appearance.colors[i];input.dataset.gradientColor=String(i);
+      input.oninput=()=>{appearance.colors[i]=input.value;update();};
+      field.append(colorControl(input,title));colorGrid.append(field);
+    }
     const gradientLabel=node('label','','Cómo combinar los colores'),gradientSelect=node('select');gradientSelect.setAttribute('aria-label','Combinación de los cuatro colores');for(const [id,name]of gradientTypes)gradientSelect.add(new Option(name,id));gradientSelect.value=appearance.gradient;gradientSelect.onchange=()=>{appearance.gradient=gradientSelect.value;update();};gradientLabel.append(gradientSelect);colorBox.append(colorGrid,gradientLabel);
     const baseGallery=node('div','passage-backgrounds');baseGallery.setAttribute('aria-label','Fondos SALMOS para el sticker');backdropSettings.append(colorBox,baseGallery);settings.append(backdropSettings);const libraryStatus=node('p','passage-library-status');designLibrary.append(libraryStatus);
     let saving=false;workspace.append(preview,settings);const footer=node('footer'),store=button('Guardar placa',async()=>{if(!latest||saving||!options.savePlate)return;saving=store.disabled=true;
@@ -152,8 +226,18 @@
         pick.append(img,node('span','',asset.name));host.append(pick);
       }
     }
+    function searchKey(value){
+      return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
+    }
+    function matchingDesigns(term){
+      const words=searchKey(term).split(/\s+/).filter(Boolean);
+      return [initial,...library].filter(asset=>{
+        const label=searchKey(asset.name);
+        return words.every(word=>label.includes(word));
+      });
+    }
     function paintGalleries(){
-      const available=[initial,...library].filter(asset=>!filter||asset.name.toLocaleLowerCase('es').includes(filter));
+      const available=matchingDesigns(filter);
       drawGallery(artGallery,available.slice(0,80),mode==='sticker'?activeSticker?.asset:art,selectArt);
       drawGallery(baseGallery,baseLibrary,background,asset=>{background=asset;paintGalleries();update();});
     }
@@ -177,16 +261,25 @@
     expandArt.title='Expandir diseños';expandArt.setAttribute('aria-label',expandArt.title);
     const searchRow=node('div','plate-design-search519');search.replaceWith(searchRow);searchRow.append(search,expandArt);
     function expand(){
-      const expanded=modal('Diseños SALMOS'),field=node('input'),grid=node('div','passage-expanded-gallery');field.type='search';field.placeholder='Buscar diseño SALMOS…';field.value=search.value;field.setAttribute('aria-label','Buscar diseño SALMOS');
-      expanded.classList.add('passage-gallery-dialog');expanded.append(field,grid);
+      closeColor();cancelPicking();
+      const expanded=modal('Diseños SALMOS'),toolbar=node('div','passage-gallery-toolbar');
+      const field=node('input'),grid=node('div','passage-expanded-gallery'),count=node('small');
+      expanded.classList.add('passage-gallery-dialog');
+      field.type='search';field.placeholder='Buscar diseño SALMOS…';field.value=search.value;
+      field.autocomplete='off';field.setAttribute('aria-label','Buscar diseño SALMOS');
+      count.setAttribute('aria-live','polite');grid.setAttribute('aria-label','Galería de diseños');
+      toolbar.append(field,count);expanded.append(toolbar,grid);
       function fill(){
-        const term=field.value.trim().toLocaleLowerCase('es'),items=[initial,...library].filter(a=>!term||a.name.toLocaleLowerCase('es').includes(term));
+        const items=matchingDesigns(field.value);
         drawGallery(grid,items,mode==='sticker'?activeSticker?.asset:art,asset=>{selectArt(asset);expanded.close();});
-        if(!items.length)grid.textContent='No hay resultados con ese nombre.';
+        count.textContent=items.length+' de '+(library.length+1);
+        if(!items.length)grid.append(node('p','passage-gallery-empty','No hay diseños con esa búsqueda.'));
+        grid.scrollTop=0;
       }
-      field.oninput=fill;fill();field.focus();
+      refreshExpanded=fill;field.oninput=fill;fill();field.focus({preventScroll:true});
+      expanded.addEventListener('close',()=>{refreshExpanded=null;expandArt.focus({preventScroll:true});},{once:true});
     }
-    search.oninput=()=>{filter=search.value.trim().toLocaleLowerCase('es');paintGalleries();};
+    search.oninput=()=>{filter=search.value;paintGalleries();};
     function addSticker(asset){
       const index=stickers.length,rect=index?{x:.1+.055*(index%9),y:.12+.045*(index%8),w:.35,h:.35}:{...stickerDefault};
       const layer={asset,rect,front:false};
@@ -279,7 +372,7 @@
       const selectionRect=()=>kind==='image'?activeSticker?.rect:appearance.rect;
       el.onpointerdown=event=>{
         const rect=selectionRect();
-        if(event.button!==0||picking>=0||!rect)return;
+        if(event.button!==0||picking||!rect)return;
         event.preventDefault();selected=kind;paintStickers();syncFrames();
         drag={id:event.pointerId,x:event.clientX,y:event.clientY,bounds:stage.getBoundingClientRect(),rect:{...rect},
           handle:event.target.dataset.resize||'',layer:kind==='image'?activeSticker:null};
@@ -334,7 +427,7 @@
     }
     stage.addEventListener('pointerdown',e=>{
       const bounds=stage.getBoundingClientRect(),x=(e.clientX-bounds.left)/bounds.width,y=(e.clientY-bounds.top)/bounds.height;
-      if(picking<0){
+      if(!picking){
         if(e.button!==0)return;
         const handle=e.target.closest?.('[data-resize]');
         let target=handle?.closest('.passage-frame');
@@ -349,14 +442,15 @@
         return;
       }
       e.preventDefault();e.stopImmediatePropagation();
+      const {input,trigger}=picking;
+      picking=null;stage.classList.remove('picking-color');
       try{
         const pixel=sampleArtwork(x*1200,y*1500);
-        colorInputs[picking].value='#'+[...pixel].slice(0,3).map(n=>n.toString(16).padStart(2,'0')).join('');
-        colorInputs[picking].dispatchEvent(new Event('input'));
+        applyColor(input,'#'+[...pixel].slice(0,3).map(n=>n.toString(16).padStart(2,'0')).join(''));
       }catch{status.textContent='No se pudo tomar ese color. Podés elegirlo con el selector.';}
-      picking=-1;stage.classList.remove('picking-color');
+      trigger.focus({preventScroll:true});
     },true);
-    dialog.addEventListener('keydown',e=>{if(e.key==='Escape'&&picking>=0){e.preventDefault();picking=-1;stage.classList.remove('picking-color');status.textContent='Cuentagotas cancelado.';}});dialog.addEventListener('cancel',e=>{if(picking>=0){e.preventDefault();picking=-1;stage.classList.remove('picking-color');}});dialog.addEventListener('close',()=>{turn++;clearTimeout(timer);urls.forEach(url=>URL.revokeObjectURL(url));});
+    dialog.addEventListener('close',()=>{turn++;clearTimeout(timer);urls.forEach(url=>URL.revokeObjectURL(url));});
     if(options.loadBackgrounds)Promise.resolve().then(options.loadBackgrounds).then(items=>{
       if(!dialog.open)return;
       library=items.filter(a=>a.id!=='nina');let resolved=false;
@@ -365,7 +459,7 @@
         const match=library.find(a=>a.id===asset.id);
         if(match){Object.assign(asset,match);resolved=true;}
       }
-      paintStickers();paintGalleries();if(resolved)update();
+      paintStickers();paintGalleries();refreshExpanded?.();if(resolved)update();
     }).catch(e=>libraryStatus.textContent='No se pudo abrir la galería de diseños. '+e.message);
     const baseLoader=options.loadBaseBackgrounds||(()=>window.SalmosMarketingBridge?.backgrounds?.()||[]);Promise.resolve().then(baseLoader).then(items=>{if(!dialog.open)return;baseLibrary=items.map(a=>({...a,id:'base-'+a.id,src:a.src||a.url}));if(background&&!background.src)background=baseLibrary.find(a=>a.id===background.id)||background;else if(!background)background=baseLibrary[0]||null;paintGalleries();if(mode==='sticker'&&backgroundMode==='library')update();}).catch(e=>libraryStatus.textContent='No se pudieron abrir los fondos: '+e.message);
     paintStickers();paintGalleries();syncBackdrop();update();return dialog;
