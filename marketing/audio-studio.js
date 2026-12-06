@@ -5,7 +5,7 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.23';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.24';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
   const songApiVersion=20;
@@ -1075,7 +1075,7 @@
       async function produce({mode,blob,style,instrument,bpm,events,report}){
         productionCancelled=false;
         const status=await connect();
-        if(!(status.songApi>=25)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
+        if(!(status.songApi>=26)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
         const id=newId();productionJobs.add(id);
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
@@ -1125,7 +1125,7 @@
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         hasUploadedSource:uploadRoots([...libraryEntries.values(),source]).has(String(source.id)),
         trialGroup:group,nextTrialIndex,
-        productionReadiness(){const data=initiator.data,updated=data?.songApi>=25,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
+        productionReadiness(){const data=initiator.data,updated=data?.songApi>=26,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
         onReadProductionLog:id=>api('/production/logs/'+id,{cache:'no-store'}),onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
         onRenderProduction:async archive=>(await request('/production/mix',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive},180000)).blob(),
         loadProduction:async()=>{

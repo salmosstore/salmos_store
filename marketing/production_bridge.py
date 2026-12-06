@@ -63,7 +63,7 @@ def read_upload(handler, limit=MAX_ARCHIVE):
 def start(ctx, handler):
     query=urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
     mode=query.get('mode',['generate'])[0]
-    if mode not in ('generate','backing','split','follow'):raise ValueError('Elegí una operación de producción.')
+    if mode not in ('auto','generate','backing','split','follow'):raise ValueError('Elegí una operación de producción.')
     identifier=query.get('id',[uuid.uuid4().hex])[0]
     folder=draft_folder(ctx,identifier)
     with ctx.LOCK,LOCK:
@@ -71,12 +71,14 @@ def start(ctx, handler):
         if folder.is_dir():return status(ctx,identifier)
         if ctx.busy() or ctx.VOICE_LOCK.locked():raise RuntimeError('Esperá a que termine el otro pedido de audio.')
         if not prepared(ctx.DATA):raise RuntimeError('Abrí el iniciador actualizado para preparar las capas de producción.')
-        root=ctx.ace_root() if mode=='generate' else None
-        if mode=='generate':
-            if not root:raise RuntimeError('No se encontró ACE-Step para generar la propuesta.')
-            if ctx.external_engine_busy():raise RuntimeError('Cerrá la ventana aparte del motor y dejá abierto el iniciador SALMOS.')
+        root=ctx.ace_root() if mode in ('auto','generate') else None
+        if mode=='generate' and not root:raise RuntimeError('No se encontró ACE-Step para generar la propuesta.')
+        if root:
+            external_busy=ctx.external_engine_busy()
             missing=ctx.missing_checkpoints(root) if ctx.missing_checkpoints else []
-            if missing:raise RuntimeError('Faltan modelos de ACE-Step: '+', '.join(missing))
+            if mode=='generate' and external_busy:raise RuntimeError('Cerrá la ventana aparte del motor y dejá abierto el iniciador SALMOS.')
+            if mode=='generate' and missing:raise RuntimeError('Faltan modelos de ACE-Step: '+', '.join(missing))
+            if external_busy or missing:root=None
         folder.mkdir(parents=True,exist_ok=True)
         try:
             source=folder/'input.wav'

@@ -96,17 +96,46 @@ def voice_files():
               for p in MODELS.glob('*.onnx') if p.with_suffix('.onnx.json').is_file()]
     return voices or [{'id': DEFAULT_VOICE, 'name': 'Español latino · Ald (descarga inicial)'}]
 
-def convert_video(source: Path, destination: Path):
+def convert_video(source: Path, destination: Path, profile='standard'):
     binary = ffmpeg_executable()
     if not binary:
         raise RuntimeError('Falta FFmpeg. Ejecutá PREPARAR_COMPLEMENTO.bat y volvé a abrir este programa.')
-    result = subprocess.run([binary, '-hide_banner', '-loglevel', 'error', '-y', '-i', str(source),
-        '-map', '0:v:0', '-map', '0:a?', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', str(destination)],
-        capture_output=True, timeout=300, text=True, encoding='utf-8', errors='replace')
-    if result.returncode or not destination.is_file():
-        raise RuntimeError('No se pudo convertir ese video. Probá con una nueva exportación WebM o con calidad 720.')
+    prefix=[binary,'-hide_banner','-loglevel','error','-nostdin','-y','-i',str(source)]
+    def run(command):
+        return subprocess.run(prefix+command,capture_output=True,timeout=300,text=True,encoding='utf-8',errors='replace')
+    target_bytes=12_000_000
+    maximum_video_rate=1_250_000
+    mapping=['-map','0:v:0','-map','0:a:0?']
+    if profile=='whatsapp':
+        # MediaRecorder WebM can omit Duration. Read the actual media timestamps.
+        probe=run([*mapping,'-c','copy','-progress','pipe:1','-nostats','-f','null','-'])
+        ticks=[int(value) for line in probe.stdout.splitlines()
+               for key,_,value in [line.partition('=')] if key=='out_time_us' and value.isdecimal()]
+        if probe.returncode or not ticks or max(ticks)<=0:
+            raise ValueError('No se pudo leer la duración del reel.')
+        seconds=max(ticks)/1_000_000
+        audio_rate=96_000
+        video_rate=min(maximum_video_rate,int(target_bytes*8*.90/seconds)-audio_rate)
+        if video_rate<70_000:
+            raise ValueError('El reel es demasiado largo para reducirlo a 12 MB con audio. Acortá su duración y volvé a exportar.')
+        width=540 if video_rate>=550_000 else 360
+        video_filter=f"scale=w='trunc(min({width},iw)/2)*2':h=-2:flags=lanczos,fps=24"
+        audio_quality=str(audio_rate)
+    else:
+        mapping=['-map','0:v:0','-map','0:a?']
+        video_filter='scale=trunc(iw/2)*2:trunc(ih/2)*2'
+        audio_quality='192k'
+    for _ in range(2 if profile=='whatsapp' else 1):
+        rate=['-b:v',str(video_rate),'-maxrate',str(video_rate),'-bufsize',str(video_rate*2)] if profile=='whatsapp' else ['-crf','18']
+        result=run([*mapping,'-vf',video_filter,'-c:v','libx264','-preset','veryfast',*rate,
+                    '-pix_fmt','yuv420p','-c:a','aac','-b:a',audio_quality,'-movflags','+faststart',str(destination)])
+        if result.returncode or not destination.is_file():
+            raise RuntimeError('No se pudo convertir ese video a MP4. Probá con una nueva exportación.')
+        size=destination.stat().st_size
+        if profile!='whatsapp' or size<=target_bytes:
+            return
+        video_rate=int(video_rate*target_bytes/size*.85)
+    raise RuntimeError('El video todavía supera los 12 MB. Reducí su duración y volvé a exportar.')
 
 def synthesize_voice(text: str, voice: str, destination: Path):
     if not has_piper():
@@ -433,11 +462,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def json_response(self, data, status=200):
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
-        self.send_response(status)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
+            self.close_connection=True
 
     def export_mp3(self):
         length=int(self.headers.get('Content-Length','0'))
@@ -483,7 +515,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/api/music':
             return self.json_response(editor_music_state())
         if path == '/api/health':
-            return self.json_response({'name': 'SALMOS complemento local', 'version': 12, 'wan': wan_state(), 'music': editor_music_state(),
+            return self.json_response({'name': 'SALMOS complemento local', 'version': 12, 'whatsappExport': True, 'wan': wan_state(), 'music': editor_music_state(),
                 'tts': bool(all_voices()), 'ffmpeg': ffmpeg_executable() is not None, 'voices': all_voices(), 'onlineVoice': has_edge()})
         if project_storage.get(self,path):return
         if music_bridge.get(self,path,EDITOR_SETUP):return
@@ -501,7 +533,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed_origin():
             return self.json_response({'error': 'Origen no autorizado.'}, 403)
-        path = urllib.parse.urlparse(self.path).path
+        url = urllib.parse.urlparse(self.path)
+        path = url.path
         if project_storage.post(self,path):return
         if EDITOR_SETUP['state'] != 'ready' and path.startswith('/api/music/production/'):
             return self.json_response({'error':'Esperá a que el iniciador indique SALMOS listo.'},409)
@@ -549,7 +582,8 @@ class Handler(SimpleHTTPRequestHandler):
                                 handle.write(chunk)
                                 remaining -= len(chunk)
                         output = directory / 'reel.mp4'
-                        convert_video(source, output)
+                        profile=urllib.parse.parse_qs(url.query).get('profile',['standard'])[0]
+                        convert_video(source, output, profile)
                         mime = 'video/mp4'
                     self.send_response(200)
                     self.send_header('Content-Type', mime)
@@ -560,6 +594,8 @@ class Handler(SimpleHTTPRequestHandler):
                             self.wfile.write(chunk)
             finally:
                 GENERATION_LOCK.release()
+        except ConnectionError:
+            self.close_connection=True
         except (ValueError, json.JSONDecodeError) as error:
             self.json_response({'error': str(error)}, 400)
         except subprocess.TimeoutExpired:

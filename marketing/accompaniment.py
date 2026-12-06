@@ -238,9 +238,129 @@ def arrangement_chords(analysis):
     return chords[::-1]
 
 
+def vocal_notes(analysis):
+    """Keep sustained notes. Ignore brief consonants and slides between pitches."""
+    pitch,level=analysis['pitch'],analysis['rms']
+    hop,offset=analysis['hop'],analysis['frameOffset']
+    gate=max(.002,float(np.percentile(level,80))*.18)
+    labels=np.rint(np.where(np.isfinite(pitch)&(level>gate),pitch,-1)).astype(int)
+    gaps=np.flatnonzero((labels[1:-1]!=labels[:-2])&(labels[:-2]==labels[2:])&(labels[:-2]>=0))+1
+    labels[gaps]=labels[gaps-1]
+    edges=np.r_[0,np.flatnonzero(np.diff(labels))+1,len(labels)]
+    notes=[]
+    for a,b in zip(edges[:-1],edges[1:]):
+        if labels[a]<0 or (b-a)*hop<.10:
+            continue
+        stable=pitch[a:b][np.isfinite(pitch[a:b])]
+        if len(stable)<3:
+            continue
+        note=int(labels[a])
+        tuning=float(np.clip(np.median(stable)-note,-.49,.49))
+        notes.append((a*hop+offset,b*hop+offset,note,float(np.median(level[a:b])),tuning))
+    return notes
+
+
+def guitar_phrases(analysis):
+    """Find entrances and chord-length stretches from the singer's melody."""
+    notes=vocal_notes(analysis)
+    if not notes:
+        return [],0.
+    strengths=np.asarray([min(end-start,.65)*level for start,end,_,level,_ in notes])
+    offsets=np.asarray([offset for *_,offset in notes])
+    mean=np.average(np.exp(2j*np.pi*offsets),weights=strengths)
+    tuning=float(np.clip(np.angle(mean)/(2*np.pi),-.35,.35)) if abs(mean)>.50 else 0.
+    period=60/analysis['bpm']
+    beats=np.asarray(analysis['beats'])
+    split=[0]
+    for i in range(1,len(notes)):
+        if notes[i][0]-notes[i-1][1]>max(.40,period*.95):
+            split.append(i)
+    split.append(len(notes))
+    phrases=[]
+    for a,b in zip(split[:-1],split[1:]):
+        phrase=notes[a:b]
+        index=0
+        while index<len(phrase):
+            at=phrase[index][0]
+            end=index+1
+            while end<len(phrase) and phrase[end][0]-at<3.1*period:
+                end+=1
+            phrase_end=phrase[end-1][1]
+            if phrase_end-at>=period*.35:
+                nearest=float(beats[np.abs(beats-at).argmin()]) if len(beats) else at
+                # A close beat supports the entrance; otherwise follow where
+                # the recording really begins the phrase.
+                start=nearest if abs(nearest-at)<min(.095,period*.20) else at
+                phrases.append((max(0.,start),phrase_end,phrase[index:end]))
+            index=end
+    return phrases,tuning
+
+
+def phrase_chord(notes,analysis,previous):
+    weights=np.zeros(12)
+    for start,end,note,level,_ in notes:
+        weights[note%12]+=min(end-start,.80)*np.sqrt(level)
+    weights[notes[0][2]%12]+=.09
+    weights[notes[-1][2]%12]+=.07
+    weights/=max(float(weights.sum()),1e-8)
+    tonic=analysis['tonic']
+    scale={0,2,3,5,7,8,10} if analysis['minor'] else {0,2,4,5,7,9,11}
+    def score(root,third):
+        pcs={(root+interval)%12 for interval in (0,third,7)}
+        coverage=sum(weights[p] for p in pcs)
+        dissonance=sum(weights[p]*.13 for p in range(12) if p not in pcs and
+                       ((p+1)%12 in pcs or (p-1)%12 in pcs))
+        scale_fit=sum((p-tonic)%12 in scale for p in pcs)
+        return coverage-dissonance+(scale_fit-2)*.11+.04*(root==tonic)+.14*((root,third)==previous)
+    root,third=max(((root,third) for root in range(12) for third in (3,4)),key=lambda chord:score(*chord))
+    support=weights[root]+weights[(root+third)%12]+weights[(root+7)%12]
+    # A melody with no defining third gets a soft, open voicing instead of
+    # guessing major or minor underneath bends in the sung notes.
+    has_third=weights[(root+third)%12]>.15 and weights[(root+7-third)%12]<.14 and support>.60
+    return root,third,has_third,support
+
+
+def put_phrase_guitar(analysis,target,place,guitar_note,style):
+    phrases,tuning=guitar_phrases(analysis)
+    period=60/analysis['bpm']
+    previous=None
+    events=[]
+    for start,end,notes in phrases:
+        root,third,has_third,coverage=phrase_chord(notes,analysis,previous)
+        if coverage<.48:
+            continue
+        previous=(root,third)
+        bass=43+(root-43)%12
+        chord=[bass,bass+7,bass+12]
+        if has_third:chord.append(bass+12+third)
+        length=end-start
+        # Start softly on the actual phrase and leave space around consonants.
+        # A second group of strings belongs to a sustained phrase, not to an
+        # identical drum pattern repeated in every measure.
+        start+=min(.03,period*.07)
+        if style=='reggae':start+=period*.35
+        gain=(.52 if has_third else .42)*min(1.,.70+coverage*.36)
+        hold=min(max(.27,length+.10),period*1.95)
+        for i,midi in enumerate(chord):
+            offset=(.013 if i%2 else .011)*i
+            place(target,guitar_note(midi+tuning,hold-offset),start+offset,gain/(i+1)**.45)
+        events.append({'time':round(start,4),'root':root,'minor':third==3})
+        if length>period*2.3 and len(notes)>=2:
+            # Answer a later note in the same phrase with two quieter strings.
+            accents=[note for note in notes[1:] if start+period*.9<note[0]<end-period*.27]
+            if accents:
+                at,_,lead,_,_=min(accents,key=lambda note:abs(note[0]-(start+period*1.95)))
+                upper=[midi for midi in chord[1:] if (midi-lead)%12 not in (1,11)]
+                if upper:
+                    for i,midi in enumerate(upper[-2:]):
+                        place(target,guitar_note(midi+tuning,min(.64,end-at+.12)),at+i*.028,.23)
+                    events.append({'time':round(at,4),'root':root,'minor':third==3})
+    return events
+
+
 def arrange_tracks(analysis, length, archive, style, steady_backing=False):
     drums=np.zeros(length,dtype='float32');guitar=np.zeros(length,dtype='float32')
-    bank=load_samples(archive);chords=arrangement_chords(analysis);notes=[]
+    bank=load_samples(archive);chords=[] if steady_backing else arrangement_chords(analysis);notes=[]
     if steady_backing:
         for key, sample in bank.items():
             attack=np.flatnonzero(np.abs(sample)>np.max(np.abs(sample))*.045)
@@ -255,7 +375,7 @@ def arrange_tracks(analysis, length, archive, style, steady_backing=False):
         sample,root=min(samples,key=lambda item:abs(item[1]-midi));cache_key=(sample,midi,round(hold,2))
         if cache_key not in cache:
             raw=bank[sample];speed=2**((midi-root)/12);size=min(round(hold*RATE),int(len(raw)/speed));positions=np.arange(size)*speed
-            result=np.interp(positions,np.arange(len(raw)),raw).astype('float32');fade=min(len(result),round(.03*RATE))
+            result=np.interp(positions,np.arange(len(raw)),raw).astype('float32');fade=min(len(result),round((.085 if steady_backing else .03)*RATE))
             if fade:result[-fade:]*=np.linspace(1,0,fade)
             cache[cache_key]=result
         return cache[cache_key]
@@ -270,21 +390,19 @@ def arrange_tracks(analysis, length, archive, style, steady_backing=False):
         if snare:place(drums,bank['snare'],at,.65)
         for half in [0,.5]:place(drums,bank['hat'],at+half*beat,.16 if half else .22)
         if style=='rock' and phase==2 and (not steady_backing or not analysis['estimated']):place(drums,bank['kick'],at+beat*.5,.45)
+        if steady_backing:
+            continue
         root,third=chords[min(len(chords)-1,i//4)];base=40+(root-40)%12
         chord=[base,base+7,base+12] if style=='rock' else [base,base+third,base+7]
-        if steady_backing and (style=='rock' or analysis['estimated']):
-            # Let chords ring over the backbeat. With weak tempo evidence,
-            # accent only the opening of the measure.
-            strokes = [(at,.82,1.8)] if phase==0 else [(at,.55,1.45)] if phase==2 and not analysis['estimated'] else []
-        else:
-            times=[(at, .80)] if style=='rock' and phase in (0,2) else [(at,.38)] if style=='rock' else [(at,.65),(at+beat*.5,.26)] if style in ('urban','gospel') else [(at,.60)]
-            if style=='reggae':times=[(at+beat*.5,.70)]
-            if style in ('ballad','worship') and phase%2:times=[]
-            hold=1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8
-            strokes=[(when,gain,hold) for when,gain in times]
-        for when,gain,hold in strokes:
+        times=[(at, .80)] if style=='rock' and phase in (0,2) else [(at,.38)] if style=='rock' else [(at,.65),(at+beat*.5,.26)] if style in ('urban','gospel') else [(at,.60)]
+        if style=='reggae':times=[(at+beat*.5,.70)]
+        if style in ('ballad','worship') and phase%2:times=[]
+        hold=1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8
+        for when,gain in times:
             for j,midi in enumerate(chord):place(guitar,guitar_note(midi,hold*beat),when+j*.012,gain/3)
             notes.append({'time':round(when,3),'root':int(root),'minor':third==3})
+    if steady_backing:
+        notes=put_phrase_guitar(analysis,guitar,place,guitar_note,style)
     return drums,guitar,chords,notes,electric
 
 
@@ -298,12 +416,12 @@ def render_sampled_layers(source, folder, archive, binary, style, report):
     with wave.open(str(source),'rb') as original:
         seconds=original.getnframes()/original.getframerate()
     length=round(seconds*RATE)
-    report('Alineando batería y guitarra al mismo pulso…', .48)
+    report('Marcando el pulso de la batería y las frases para la guitarra…', .48)
     drums,guitar,_,notes,electric=arrange_tracks(analysis,length,archive,style,steady_backing=True)
     beats=[round(float(at),4) for at in analysis['beats'] if 0<=at<seconds]
     import soundfile as sf
     instruments=(('drums','Batería',drums,.60,beats),
-                 ('guitar','Guitarra eléctrica' if electric else 'Guitarra acústica',guitar,.38,[note['time'] for note in notes]))
+                 ('guitar','Guitarra eléctrica limpia' if electric else 'Guitarra acústica',guitar,.32,[note['time'] for note in notes]))
     voice_level=max(.025,float(np.percentile(analysis['rms'],80)))
     layers=[]
     for key,name,track,ratio,times in instruments:
