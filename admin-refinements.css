@@ -104,10 +104,14 @@ html body #mockupAssetDialog #closeMockupAssetsBtn{position:static!important;mar
 
 /* Fotos de montaje */
 #montageWorkspace { min-width: 0; }
-#montageWorkspace .montage-toolbar { justify-content: space-between; }
+#montageWorkspace .montage-toolbar { justify-content: flex-end; }
 #clearMontageFiltersBtn[hidden] { display: none !important; }
-#montagePhotoSearch { flex: 1; width: 100%; min-width: 0; max-width: 390px; margin: 0; }
-#productionPhotosGallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+#montagePhotoSearch { width: 100%; min-width: 0; margin: 0; padding-inline-start: 31px; }
+:is(#productionPhotosGallery,#montageMainFilters,#montageResults) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.montage-quick-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.montage-search { flex: 0 0 170px; min-width: 0; position: relative; margin: 0; }
+.montage-search > i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
+#montageQuickFilters { flex: 1; min-width: 0; }
 #montageWorkspace .montage-filter-pair {
   display: flex;
   flex-wrap: wrap;
@@ -130,6 +134,24 @@ html body #mockupAssetDialog #closeMockupAssetsBtn{position:static!important;mar
 #montageWorkspace .montage-choices:not([data-montage-filter="model"]):not(.product-quick-colors) {
   flex-wrap: wrap;
   overflow: visible;
+}
+@media (min-width: 1000px) {
+  #montageWorkspace #montageQuickFilters { flex-wrap: nowrap; align-items: center; gap: 5px; }
+  #montageWorkspace #montageQuickFilters .montage-level { padding-inline: 4px; column-gap: 4px; }
+  #montageWorkspace #montageQuickFilters [data-montage-disclosure="color"] { flex: 1; }
+  #montageWorkspace #montageQuickFilters .montage-choices {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    gap: 2px;
+  }
+  #montageQuickFilters .montage-level-label { padding-inline: 7px; white-space: nowrap; }
+  #montageQuickFilters .montage-choice { min-height: 31px; padding: 3px 6px; font-size: 11px; }
+  #montageQuickFilters .product-quick-color { flex: 0 0 auto; }
+}
+@media (max-width: 999px) {
+  .montage-quick-row { flex-wrap: wrap; }
+  #montageQuickFilters { flex-basis: 100%; }
 }
 .montage-level {
   display: grid;
@@ -242,7 +264,7 @@ html body #mockupAssetDialog #closeMockupAssetsBtn{position:static!important;mar
 @media (max-width: 600px) {
   #montageWorkspace .montage-toolbar { gap: 5px; }
   #montageWorkspace .montage-toolbar .icon-btn { width: 34px; min-width: 34px; padding: 0; }
-  #montagePhotoSearch { min-height: 36px; padding: 6px 8px; font-size: 12px; }
+  #montagePhotoSearch { min-height: 36px; padding-block: 6px; font-size: 12px; }
   .montage-level { grid-template-columns: 70px minmax(0, 1fr); padding: 2px 5px; }
   .montage-level-label { font-size: .72rem; }
   .montage-choices > .montage-choice { min-height: 32px; font-size: .76rem; }
@@ -1379,6 +1401,39 @@ body .purchased-material-links strong { color: inherit; font-size: 13px; }
 .montage-editor-models .montage-card-models { display:grid; grid-template-columns:repeat(auto-fill,minmax(115px,1fr)); gap:8px; }
 .montage-editor-models .montage-model-thumb { width:100%; height:170px; }
 .montage-editor-models .montage-model-thumb img { width:100%; height:100%; object-fit:contain; }
+.montage-association-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(120px,155px);
+  align-items: start;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+.montage-association-tile {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: inherit;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.montage-association-tile img {
+  display: block;
+  width: 100%;
+  height: 127px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.montage-association-tile small { color: var(--muted); }
+[data-montage-productions] [role="status"]:empty { display: none; }
+[data-montage-productions] [hidden] { display: none !important; }
 #associatedModelUploadDialog { width:min(620px,94vw); }
 #associatedModelUploadDialog form { display:grid; gap:12px; }
 .sheet-match-preview > .sheet-artwork-zoom { position:absolute !important; top:6px; right:6px; z-index:2; }

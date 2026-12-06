@@ -3757,9 +3757,69 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function mockupAssetCategory(asset){return asset.asset_type==='background'?'Fondo':asset.gender==='Producto'||asset.asset_type==='cap'?'Producto':'Persona';}
   function renderMontageEditorModels(){
     const dialog=qs('#mockupAssetDialog');if(!dialog)return;
-    qsa('[data-editor-associated-models]',dialog).forEach(node=>node.remove());
-    const record=state.mockupUploadQueue?.find(row=>row.assetId),asset=record&&state.mockupAssets.find(photo=>Number(photo.id)===Number(record.assetId));
-    if(asset&&mockupAssetCategory(asset)==='Producto')qs('#mockupUploadQueue')?.insertAdjacentHTML('afterend',`<section data-editor-associated-models>${montageLinkedModels(asset)}</section>`);
+    const queue=qs('#mockupUploadQueue',dialog),record=state.mockupUploadQueue?.find(row=>row.assetId);
+    const current=qs('[data-editor-associated-models]',dialog);
+    const catalog=new Map(state.mockupAssets.map(photo=>[Number(photo.id),photo])),asset=catalog.get(Number(record?.assetId));
+    if(!asset||mockupAssetCategory(asset)==='Fondo'){current?.remove();return;}
+    const section=current||document.createElement('section'),isProduct=mockupAssetCategory(asset)==='Producto';
+    section.dataset.editorAssociatedModels='';
+    const associated=isProduct?catalogModelsForPhoto(asset,catalog):linkedModelProducts(asset,catalog).map(id=>catalog.get(id));
+    const relatedHtml=isProduct?montageLinkedModels(asset,associated):
+      `<div class="montage-editor-models"><div class="montage-editor-models-head"><h3>Productos asociados (${associated.length})</h3></div>
+        ${associated.length?`<div class="montage-association-track" role="group" aria-label="Productos asociados">${associated.map(product=>
+          `<button type="button" class="montage-association-tile" data-edit-mockup-asset="${Number(product.id)}"><img class="checkerboard" src="${escapeHtml(mockupAssetUrl(product))}" alt="" loading="lazy"><strong>${escapeHtml(photoProductLabel(product))}</strong></button>`).join('')}</div>`:'<p class="muted">Este modelo todavía no tiene productos asociados.</p>'}</div>`;
+    const selection=[Number(asset.id),...(isProduct?associated.map(photo=>Number(photo.id)):[])];
+    const signature=selection.join(',');
+    let production=qs('[data-montage-productions]',section);
+    if(production?.dataset.montageProductions!==signature){
+      production=document.createElement('div');production.className='montage-editor-models';
+      production.dataset.montageProductions=signature;
+      production.innerHTML=`<div class="montage-editor-models-head"><h3>Hechos en Producción</h3></div>
+        <div class="montage-association-track" role="group" aria-label="Productos hechos en Producción" hidden></div>
+        <p class="muted" role="status"></p><button type="button" class="btn btn-ghost" hidden>Cargar más</button>`;
+      const track=qs('.montage-association-track',production),status=qs('[role=status]',production),more=qs('.btn',production);
+      let before=0;
+      const load=async()=>{
+        const search=new URLSearchParams({assets:JSON.stringify(selection)});
+        if(before)search.set('before',String(before));
+        more.disabled=true;status.textContent='Cargando productos…';
+        try{
+          const data=await api('/api/admin/production/montage-products?'+search,{cache:'no-store'});
+          if(!production.isConnected)return;
+          for(const item of data.items||[]){
+            const tile=document.createElement('button'),img=document.createElement('img'),name=document.createElement('strong');
+            tile.type='button';tile.className='montage-association-tile';
+            img.src=item.url;img.alt='';img.loading='lazy';img.className='checkerboard';
+            name.textContent=item.name;tile.append(img,name);
+            const model=catalog.get(Number(item.base_id));
+            if(model&&Number(model.id)!==Number(asset.id)&&model.model_name){
+              const note=document.createElement('small');note.textContent='Con '+model.model_name;tile.append(note);
+            }
+            tile.onclick=()=>{
+              const preview=qs('#productionImagePreviewDialog');
+              qs('#productionImagePreviewTitle').textContent=item.name;
+              qs('#productionImagePreviewStage').innerHTML=`<img src="${escapeHtml(item.url)}" alt="${escapeHtml(item.name)}">${qs('#productionDialog')?.open?'':`<button type="button" class="btn btn-primary" data-edit-product-mount="${Number(item.product_id)}">Abrir en Producción</button>`}`;
+              preview.showModal();
+            };
+            track.append(tile);
+          }
+          track.hidden=!track.childElementCount;status.textContent=track.hidden?'Todavía no hay productos guardados con estas fotos.':'';
+          before=Number(data.nextBefore)||0;more.hidden=!before;more.textContent='Cargar más';
+        }catch(error){
+          status.textContent='No se pudieron cargar los productos de Producción. '+error.message;
+          more.hidden=false;more.textContent='Reintentar';
+        }finally{more.disabled=false;}
+      };
+      more.onclick=load;
+      if(!current)queue.after(section);
+      section.innerHTML=relatedHtml;section.append(production);void load();
+    }else{
+      const gallery=section.firstElementChild;
+      if(gallery!==production)gallery.outerHTML=relatedHtml;
+    }
+  }
+  function catalogModelsForPhoto(product,catalog){
+    return state.mockupAssets.filter(photo=>mockupAssetCategory(photo)==='Persona'&&linkedModelProducts(photo,catalog).includes(Number(product.id)));
   }
   function uploadMontageProductModel(product){
     const dialog=ensureAdminDialog('associatedModelUploadDialog','Agregar modelo · '+product.name),body=qs('.dialog-body',dialog);
@@ -3778,10 +3838,8 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     };
     dialog.showModal();
   }
-  function montageLinkedModels(product){
+  function montageLinkedModels(product,models=catalogModelsForPhoto(product,new Map(state.mockupAssets.map(asset=>[Number(asset.id),asset])))){
     if(mockupAssetCategory(product)!=='Producto')return '';
-    const catalog=new Map(state.mockupAssets.map(asset=>[Number(asset.id),asset]));
-    const models=state.mockupAssets.filter(photo=>mockupAssetCategory(photo)==='Persona'&&linkedModelProducts(photo,catalog).includes(Number(product.id)));
     return `<div class="montage-editor-models"><div class="montage-editor-models-head"><h3>Modelos asociados (${models.length})</h3><button type="button" class="btn btn-primary" data-add-model-for-photo="${product.id}">+ Agregar modelos</button></div><div class="montage-card-models">${models.map(model=>`<button type="button" class="montage-model-thumb" data-edit-mockup-asset="${model.id}" title="${escapeHtml(model.name)}" aria-label="Editar ${escapeHtml(model.name)}"><img src="${escapeHtml(mockupAssetUrl(model))}" alt="" loading="lazy" decoding="async"></button>`).join('')}
       </div></div>`;
   }
@@ -4233,12 +4291,13 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     qs('#clearMontageFiltersBtn').hidden=!filtered;
     qs('#montageBatchBtn').setAttribute('aria-pressed',String(Boolean(batch)));
 
-    host.innerHTML=`
+    qs('#montageMainFilters',host).innerHTML=`
       <div class="montage-filter-pair montage-rubro-view">${montageFilterRow('section','Rubro',sections,filters.section)}${controls.view}</div>
       <div class="montage-filter-pair montage-people-models">${controls.subject}${controls.model}</div>
       ${pair(controls.kidsModel,controls.bookAudience)}
-      <div class="montage-filter-pair montage-filter-three">${controls.fit}${controls.collection}${controls.capStyle}</div>
-      ${controls.color}
+      ${controls.collection}`;
+    qs('#montageQuickFilters',host).innerHTML=controls.fit+controls.capStyle+controls.color;
+    qs('#montageResults',host).innerHTML=`
       ${montageBatchControls(batch,assets.length)}
       <div class="montage-gallery-heading">
         <small class="muted" role="status">${assets.length} foto${assets.length===1?'':'s'}</small>
@@ -4789,6 +4848,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   },true);
   async function openMockupAssetDialog(purchaseRow=null,assetId=null,context={}){
     await Promise.all([loadMockupAssets(),ensureAdminOptionSettings(),state.materials.length?Promise.resolve():api('/api/admin/materials').then(d=>{state.materials=d.items||[]})]);await ensureMockupCatalog();
+    if(assetId&&!state.garmentPhotos)await loadGarmentPhotos().catch(()=>{});
     const asset=assetId?state.mockupAssets.find(a=>Number(a.id)===Number(assetId)):null;if(assetId&&!asset)throw new Error('Foto no encontrada.');
     if(Number.isInteger(purchaseRow)){
       const row=qs(`[data-purchase-row="${purchaseRow}"]`);
@@ -5229,7 +5289,6 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(qs('#montageFullscreenDialog')?.open||qs('#montageWorkspace',host)){renderProductionPhotos();return;}
     host.innerHTML=`<div id="montageGalleryMount"><section id="montageWorkspace" aria-label="Galería de fotos de montaje">
       <div class="production-page-toolbar montage-toolbar">
-        <input class="input" type="search" id="montagePhotoSearch" aria-label="Buscar fotos" placeholder="Buscar por nombre, modelo, corte o color" value="${escapeHtml(state.montageSearch||'')}">
         <div class="admin-actions production-page-actions">
           <button type="button" class="btn btn-ghost" id="clearMontageFiltersBtn" aria-label="Quitar todos los filtros" hidden>Quitar filtros</button>
           <button type="button" class="icon-btn" data-open-product-lists aria-label="Administrar listas de productos" title="Administrar listas de productos"><i class="fa-solid fa-text-height" aria-hidden="true"></i></button>
@@ -5238,7 +5297,14 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
           <button type="button" class="btn btn-primary" id="newMontagePhotosBtn">+ Subir foto</button>
         </div>
       </div>
-      <div id="productionPhotosGallery"></div>
+      <div id="productionPhotosGallery">
+        <div id="montageMainFilters"></div>
+        <div class="montage-quick-row">
+          <div id="montageQuickFilters" class="montage-filter-pair"></div>
+          <label class="montage-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input class="input" type="search" id="montagePhotoSearch" aria-label="Buscar fotos de montaje" placeholder="Buscar fotos" value="${escapeHtml(state.montageSearch||'')}"></label>
+        </div>
+        <div id="montageResults"></div>
+      </div>
     </section></div>`;
     renderProductionPhotos();
   }
