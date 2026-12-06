@@ -161,20 +161,12 @@ def arrangement_chords(analysis):
     return chords[::-1]
 
 
-def render_accompaniment(source, output, archive, binary, style='rock', bpm=None, key=None, drum_level=.35, guitar_level=.30, report=lambda message:None, rhythm_source=None, first_beat=None):
-    if style not in STYLES:raise ValueError('Elegí uno de los estilos de acompañamiento disponibles.')
-    if not all(0<=value<=1 for value in (drum_level,guitar_level)):raise ValueError('Revisá el volumen de los instrumentos.')
-    report('Leyendo el pulso y las notas de tu voz…')
-    analysis=analyse(source,output.with_name('analisis-voz.wav'),binary,bpm,key,first_beat)
-    if rhythm_source:
-        rhythm=analyse(rhythm_source,output.with_name('analisis-ritmo.wav'),binary,bpm,key,first_beat)
-        for field in ('bpm','confidence','estimated','beats'):analysis[field]=rhythm[field]
-    voice=read_pcm(source);length=len(voice);drums=np.zeros(length,dtype='float32');guitar=np.zeros(length,dtype='float32')
-    bank=load_samples(archive);chords=arrangement_chords(analysis);notes=[];events=[]
+def arrange_tracks(analysis, length, archive, style):
+    drums=np.zeros(length,dtype='float32');guitar=np.zeros(length,dtype='float32')
+    bank=load_samples(archive);chords=arrangement_chords(analysis);notes=[]
     def place(target,sample,at,gain):
         first=max(0,round(at*RATE));end=min(length,first+len(sample))
         if end>first:target[first:end]+=sample[:end-first]*gain
-    report('Colocando batería y guitarra sobre el pulso de la grabación…')
     beat_length=60/analysis['bpm'];electric=style in ('rock','gospel');cache={}
     def guitar_note(midi,hold):
         samples=[('electric-A2',45),('electric-A3',57)] if electric else [('acoustic-C3',48),('acoustic-C4',60)]
@@ -192,8 +184,8 @@ def render_accompaniment(source, output, archive, binary, style='rock', bpm=None
         if style=='urban':kick=phase==0 or phase==2;snare=phase in (1,3)
         if style=='reggae':kick=snare=phase==2
         if style in ('ballad','worship'):kick=phase==0;snare=phase==2
-        if kick:place(drums,bank['kick'],at,.95);events.append(('kick',round(at,3)))
-        if snare:place(drums,bank['snare'],at,.65);events.append(('snare',round(at,3)))
+        if kick:place(drums,bank['kick'],at,.95)
+        if snare:place(drums,bank['snare'],at,.65)
         for half in [0,.5]:place(drums,bank['hat'],at+half*beat,.16 if half else .22)
         if style=='rock' and phase==2:place(drums,bank['kick'],at+beat*.5,.45)
         root,third=chords[min(len(chords)-1,i//4)];base=40+(root-40)%12
@@ -205,6 +197,60 @@ def render_accompaniment(source, output, archive, binary, style='rock', bpm=None
             hold=beat*(1.5 if style=='rock' and phase in (0,2) else .55 if style in ('rock','reggae','urban') else 1.8)
             for j,midi in enumerate(chord):place(guitar,guitar_note(midi,hold),when+j*.012,gain/3)
             notes.append({'time':round(when,3),'root':int(root),'minor':third==3})
+    return drums,guitar,chords,notes,electric
+
+
+def render_sampled_layers(source, folder, archive, binary, style, report):
+    """Render standalone, editable stems from sampled instruments."""
+    if style not in STYLES:
+        raise ValueError('La base liviana no está disponible para ese género.')
+    report('Detectando el pulso y la tonalidad de tu voz…', .15)
+    analysis=analyse(source,folder/'analisis-voz.wav',binary)
+    with wave.open(str(source),'rb') as original:
+        seconds=original.getnframes()/original.getframerate()
+    length=round(seconds*RATE)
+    period=60/analysis['bpm']
+    beats=analysis['beats']
+    # Keep the detected beat grid through the lead-in and tail of the recording.
+    beats=[*reversed(np.arange(beats[0]-period,0,-period)),*beats,*np.arange(beats[-1]+period,seconds,period)]
+    analysis['beats']=beats
+    report('Grabando batería y guitarra en capas separadas…', .48)
+    drums,guitar,_,_,electric=arrange_tracks(analysis,length,archive,style)
+    rhythms=[round(float(at),4) for at in beats if 0<=at<seconds]
+    import soundfile as sf
+    instruments=(('drums','Batería',drums,.60),('guitar','Guitarra eléctrica' if electric else 'Guitarra acústica',guitar,.48))
+    voice_level=max(.025,float(np.percentile(analysis['rms'],80)))
+    layers=[]
+    for key,name,track,ratio in instruments:
+        block=RATE//10
+        levels=np.array([np.sqrt(np.mean(track[i:i+block]**2)) for i in range(0,length,block)])
+        audible=levels[levels>.001]
+        if not len(audible):
+            continue
+        gain=min(voice_level*ratio/np.percentile(audible,60),.85/np.max(np.abs(track)))
+        track*=gain
+        fade=min(len(track),round(RATE*.20))
+        track[-fade:]*=np.linspace(1,0,fade)
+        filename=key+'-base.flac'
+        sf.write(folder/filename,track,RATE,subtype='PCM_24',format='FLAC')
+        layers.append({'key':key,'name':name,'file':filename,'kind':'instrument','origin':'sampled-backing',
+                       'duration':length/RATE,'beats':rhythms})
+    if not layers:
+        raise RuntimeError('No se obtuvo una base audible para esta grabación.')
+    return layers,analysis['bpm'],analysis['estimated']
+
+
+def render_accompaniment(source, output, archive, binary, style='rock', bpm=None, key=None, drum_level=.35, guitar_level=.30, report=lambda message:None, rhythm_source=None, first_beat=None):
+    if style not in STYLES:raise ValueError('Elegí uno de los estilos de acompañamiento disponibles.')
+    if not all(0<=value<=1 for value in (drum_level,guitar_level)):raise ValueError('Revisá el volumen de los instrumentos.')
+    report('Leyendo el pulso y las notas de tu voz…')
+    analysis=analyse(source,output.with_name('analisis-voz.wav'),binary,bpm,key,first_beat)
+    if rhythm_source:
+        rhythm=analyse(rhythm_source,output.with_name('analisis-ritmo.wav'),binary,bpm,key,first_beat)
+        for field in ('bpm','confidence','estimated','beats'):analysis[field]=rhythm[field]
+    voice=read_pcm(source);length=len(voice)
+    report('Colocando batería y guitarra sobre el pulso de la grabación…')
+    drums,guitar,chords,notes,electric=arrange_tracks(analysis,length,archive,style)
     # Backing fades in extended pauses; the vocal array is never processed.
     gate=np.zeros(length,dtype='float32');block=round(.1*RATE)
     levels=np.array([np.sqrt(np.mean(voice[j:j+block]**2)) for j in range(0,length,block)])

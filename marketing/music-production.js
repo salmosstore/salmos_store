@@ -135,14 +135,17 @@
     function updateTrimReadout(){if(!trimLabel)return;trimLabel.value='Reel '+U.time(options.reel.duration)+' · Recorte '+U.time((range.end-range.start)/project.speed)+' · I '+U.time(range.start/sourceSpeed)+' · F '+U.time(range.end/sourceSpeed);}
 
     const compareBox=node('section','production-comparisons'),compareButtons=node('div'),compareClock=node('output');compareBox.hidden=true;compareBox.append(node('strong','','Pruebas para comparar'),compareButtons,compareClock);body.append(compareBox);
-    const commands=node('section','production-create-controls'),styleField=node('label'),styleSelect=node('select');styleField.append(node('span','','Género de la propuesta con IA'),styleSelect);
+    const commands=node('section','production-create-controls'),styleField=node('label'),styleSelect=node('select');styleField.append(node('span','','Género de la propuesta'),styleSelect);
     for(const [id,[label]]of Object.entries(genres))styleSelect.add(new Option(label,id));styleSelect.value=genres[project.style]?project.style:'rock';project.style=styleSelect.value;
     const description=node('p','genre-description',U.genreDescription(project.style)),generate=button('Generar propuesta con IA',()=>void propose('generate'),'primary'),separate=button('Preparar capas de esta canción',()=>void propose('split'));
+    const backingStyles=new Set(['rock','urban','ballad','gospel','worship','reggae']);
+    const backing=button('Base liviana',()=>void propose('backing'));
+    backing.title='Acompañar tu voz con batería y guitarra, sin cargar el modelo de IA';
     const upload=node('label','production-upload','Subir base rítmica'),file=node('input');file.type='file';file.accept='audio/*';upload.append(file);
-    const creation=node('div','production-create-row');creation.append(styleField,generate,separate,upload);
+    const creation=node('div','production-create-row');creation.append(styleField,generate,backing,separate,upload);
     commands.append(node('p','production-intro','La voz queda separada. Generá una propuesta o subí una base y editá cada capa por selecciones.'),creation,description);body.append(commands);
-    const modelNote=node('small','production-model-note','Descarga inicial del modelo de acompañamiento: aprox. 4,8 GB.');commands.append(modelNote);
-    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.19';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
+    const modelNote=node('small','production-model-note','La primera propuesta con IA descarga un modelo de aprox. 4,8 GB.');commands.append(modelNote);
+    const launcher=node('a','button production-launcher','Descargar iniciador');launcher.href=options.launcher||'INICIAR_SALMOS.bat?v=28.22';launcher.download='INICIAR_SALMOS.bat';creation.prepend(launcher);
     styleSelect.onchange=()=>{remember();project.style=styleSelect.value;description.textContent=U.genreDescription(project.style);changed(false);};
     const center=node('div','production-center'),timeline=node('section','production-timeline'),ruler=node('div','production-ruler'),tracks=node('div','production-tracks'),reel=node('aside','production-reel-preview'),reelCanvas=node('canvas');
     const folded=new Set(),foldAll=button('Comprimir capas',()=>{const ids=project.layers.map(l=>l.id),expand=ids.length&&ids.every(id=>folded.has(id));ids.forEach(id=>expand?folded.delete(id):folded.add(id));draw();});
@@ -231,15 +234,18 @@
       }
       const ready=options.productionReadiness?.();modelNote.hidden=ready?.modelReady!==false;undo.disabled=!history.length;save.disabled=busy;apply.disabled=busy;download.disabled=busy;newProposal.disabled=busy;
       generate.disabled=busy||!ready?.generate;separate.disabled=busy||!ready?.separate;follow.disabled=busy||!reference.options.length||!ready?.separate;extractText.disabled=busy;
+      backing.hidden=!backingStyles.has(project.style)||!(project.cleanSource||project.layers.some(layer=>layer.kind==='voice'));
+      backing.disabled=busy||!ready?.separate;
       commands.hidden=project.proposalReady;newProposal.hidden=!project.proposalReady;launcher.hidden=!ready?.download;
       for(const control of detail.querySelectorAll('button,input'))control.disabled=busy;
       if(!project.proposalReady&&ready&&!ready.generate&&!ready.separate&&!busy)ui.message(ready.help||'Abrí el iniciador actualizado para generar una propuesta.');
     }
     function draw(){
+      const originNames={'ai-separated':'Capa separada con IA','sampled-backing':'Base liviana','uploaded':'Base rítmica subida','follows-layer':'Instrumento añadido'};
       ruler.replaceChildren(...[0,.25,.5,.75,1].map(n=>node('span','',U.time(project.duration*n))));tracks.replaceChildren();laneMarkers.clear();const priorReference=reference.value;reference.replaceChildren();
       for(const layer of project.layers){
         const row=node('article','production-track');row.dataset.layerId=layer.id;
-        const title=node('div','production-track-title'),choose=button(layer.name,()=>{folded.delete(layer.id);activate(layer.id);draw();}),origin=node('small','',layer.kind==='voice'?'Voz independiente':layer.origin==='ai-separated'?'Capa separada con IA':layer.origin==='uploaded'?'Base rítmica subida':layer.origin==='follows-layer'?'Instrumento añadido':'Mezcla sin separar');const audition=button('▶',()=>{if(player.playing&&player.layerId===layer.id)player.stop();else void player.play({from:0,to:project.duration,layerId:layer.id});}),solo=button('Solo',()=>{soloLayerId=soloLayerId===layer.id?null:layer.id;if(player.playing)void player.play({from:player.head,to:player.until});syncPlaybackButtons();});audition.dataset.playLayer=layer.id;audition.title='Escuchar sólo '+layer.name;audition.setAttribute('aria-label',audition.title);solo.dataset.soloLayer=layer.id;solo.title='Silenciar las demás capas mientras escuchás '+layer.name;solo.setAttribute('aria-label',solo.title);const laneButtons=node('div','production-layer-listen');laneButtons.append(audition,solo);const fold=button(folded.has(layer.id)?'▸':'▾',()=>{if(folded.has(layer.id)){folded.delete(layer.id);activate(layer.id);}else folded.add(layer.id);draw();});fold.className='layer-disclosure519';fold.title=(folded.has(layer.id)?'Descomprimir ':'Comprimir ')+layer.name;fold.setAttribute('aria-label',fold.title);fold.setAttribute('aria-expanded',String(!folded.has(layer.id)));row.classList.toggle('folded519',folded.has(layer.id));title.append(fold,choose,origin,laneButtons);
+        const title=node('div','production-track-title'),choose=button(layer.name,()=>{folded.delete(layer.id);activate(layer.id);draw();}),origin=node('small','',layer.kind==='voice'?'Voz independiente':originNames[layer.origin]||'Mezcla sin separar');const audition=button('▶',()=>{if(player.playing&&player.layerId===layer.id)player.stop();else void player.play({from:0,to:project.duration,layerId:layer.id});}),solo=button('Solo',()=>{soloLayerId=soloLayerId===layer.id?null:layer.id;if(player.playing)void player.play({from:player.head,to:player.until});syncPlaybackButtons();});audition.dataset.playLayer=layer.id;audition.title='Escuchar sólo '+layer.name;audition.setAttribute('aria-label',audition.title);solo.dataset.soloLayer=layer.id;solo.title='Silenciar las demás capas mientras escuchás '+layer.name;solo.setAttribute('aria-label',solo.title);const laneButtons=node('div','production-layer-listen');laneButtons.append(audition,solo);const fold=button(folded.has(layer.id)?'▸':'▾',()=>{if(folded.has(layer.id)){folded.delete(layer.id);activate(layer.id);}else folded.add(layer.id);draw();});fold.className='layer-disclosure519';fold.title=(folded.has(layer.id)?'Descomprimir ':'Comprimir ')+layer.name;fold.setAttribute('aria-label',fold.title);fold.setAttribute('aria-expanded',String(!folded.has(layer.id)));row.classList.toggle('folded519',folded.has(layer.id));title.append(fold,choose,origin,laneButtons);
         const lane=node('div','production-track-lane'),asset=assets.get(layer.sourceId),selection=node('div','production-selection'),cursor=node('i','production-playhead');
         const r=layerRange(layer.id);
         function beginRange(event,box,clip,label){
@@ -309,17 +315,29 @@
     }
     async function propose(mode){
       if(busy)return;const ready=options.productionReadiness?.();if(!(mode==='generate'?ready?.generate:ready?.separate))return ui.message(ready?.help||'Esperá a que el iniciador esté listo.');
-      const sourceId=mode==='generate'?(project.cleanSource||project.layers.find(layer=>layer.kind==='voice')?.sourceId):project.layers.find(layer=>layer.kind==='mix')?.sourceId;
+      const sourceId=mode==='split'?project.layers.find(layer=>layer.kind==='mix')?.sourceId:(project.cleanSource||project.layers.find(layer=>layer.kind==='voice')?.sourceId);
       if(!sourceId)return ui.message('Primero prepará una voz independiente o subí la base de esta canción.');
-      const token=++generation;busy=true;player.stop();syncTools();ui.message(mode==='generate'?'Generando una propuesta con IA; tu voz se conserva aparte…':'Separando esta canción en capas con IA…');
+      const token=++generation;busy=true;player.stop();syncTools();
+      body.querySelector('.production-error515')?.remove();
+      ui.message({generate:'Generando instrumentos con IA…',backing:'Preparando batería y guitarra sobre el pulso de tu voz…',split:'Separando esta canción en capas con IA…'}[mode]);
       try{
         const result=await options.onProduce({mode,blob:assets.get(sourceId).blob,style:project.style,report:message=>{if(!closed&&token===generation)ui.message(message);}});if(closed||token!==generation)return;
         // Decode every returned stem before replacing the current proposal.
         const added=[];for(const stem of result.layers){const id=await addSource(stem.blob,stem.name);if(stem.beats)project.sources[id].beats=stem.beats;const layer=layerFor(id,stem.name,stem.kind,stem.origin||'ai-separated');added.push(layer);}
-        remember();project.layers=project.layers.filter(layer=>mode==='generate'?layer.kind==='voice':layer.kind!=='mix');project.layers.push(...added);project.cleanSource=added.find(layer=>layer.kind==='voice')?.sourceId||project.cleanSource||project.layers.find(layer=>layer.kind==='voice')?.sourceId;
-        project.proposalReady=true;activate(project.layers.find(layer=>layer.kind!=='voice')?.id||project.layers[0]?.id);clearSelection();project.bpm=result.bpm||project.bpm;changed();ui.message('Propuesta lista. Tocá una capa y marcá su selección. Se guarda sólo con Guardar prueba.');
+        remember();project.layers=project.layers.filter(layer=>mode==='split'?layer.kind!=='mix':layer.kind==='voice');project.layers.push(...added);project.cleanSource=added.find(layer=>layer.kind==='voice')?.sourceId||project.cleanSource||project.layers.find(layer=>layer.kind==='voice')?.sourceId;
+        project.proposalReady=true;activate(project.layers.find(layer=>layer.kind!=='voice')?.id||project.layers[0]?.id);clearSelection();project.bpm=result.bpm||project.bpm;changed();
+        ui.message(mode==='backing'?'Base liviana lista · '+result.bpm+' BPM'+(result.tempoEstimated?' estimados':' detectados')+'. Escuchá batería y guitarra con tu voz.':'Propuesta lista. Tocá una capa y marcá su selección. Se guarda sólo con Guardar prueba.');
       }catch(error){
-        if(!closed&&token===generation){ui.message(error.message);if(error.productionId&&options.onReadProductionLog){let detail=body.querySelector('.production-error515');if(!detail){detail=node('details','production-error515');detail.append(node('summary','','Detalle del motor'),node('pre'));commands.after(detail);}detail.open=true;try{const logs=await options.onReadProductionLog(error.productionId);detail.querySelector('pre').textContent=logs.text||'El motor no escribió detalles.';}catch(e){detail.querySelector('pre').textContent=e.message;}}}
+        if(!closed&&token===generation){
+          const memory=['windows_commit_limit','memory_exhausted'].includes(error.code);
+          ui.message(error.message+(memory&&!backing.hidden&&mode==='generate'?' Podés escuchar una Base liviana con batería y guitarra.':''));
+          if(error.productionId&&options.onReadProductionLog){
+            const detail=node('details','production-error515'),log=node('pre','','Cargando detalle…');
+            detail.append(node('summary','','Detalle del motor'),log);detail.open=!memory;commands.after(detail);
+            try{const logs=await options.onReadProductionLog(error.productionId);log.textContent=logs.text||'El motor no escribió detalles.';}
+            catch(e){log.textContent=e.message;}
+          }
+        }
       }finally{if(!closed&&token===generation){busy=false;syncTools();}}
     }
     async function addFollowing(){

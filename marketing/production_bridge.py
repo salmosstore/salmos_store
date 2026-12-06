@@ -37,7 +37,9 @@ def status(ctx, identifier=None):
         except (OSError,ValueError):result={'state':'running','message':'Preparando la producción…','progress':0}
         job=JOBS.get(identifier)
         if job and job['process'].poll() is not None and result['state']=='running':
-            result={'state':'error','message':'La producción se interrumpió. El original se conservó.','progress':0}
+            memory=ctx.memory_error_status
+            result=(memory(error_log(ctx,identifier)['text'],job['process'].returncode) if memory else None) or {
+                'state':'error','message':'La producción se interrumpió. El original se conservó.','progress':0}
         result['id']=identifier
         return result
 
@@ -61,7 +63,7 @@ def read_upload(handler, limit=MAX_ARCHIVE):
 def start(ctx, handler):
     query=urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
     mode=query.get('mode',['generate'])[0]
-    if mode not in ('generate','split','follow'):raise ValueError('Elegí una operación de producción.')
+    if mode not in ('generate','backing','split','follow'):raise ValueError('Elegí una operación de producción.')
     identifier=query.get('id',[uuid.uuid4().hex])[0]
     folder=draft_folder(ctx,identifier)
     with ctx.LOCK,LOCK:
@@ -75,10 +77,11 @@ def start(ctx, handler):
             if ctx.external_engine_busy():raise RuntimeError('Cerrá la ventana aparte del motor y dejá abierto el iniciador SALMOS.')
             missing=ctx.missing_checkpoints(root) if ctx.missing_checkpoints else []
             if missing:raise RuntimeError('Faltan modelos de ACE-Step: '+', '.join(missing))
-        payload=read_upload(handler,ctx.MAX_REFERENCE_BYTES)
         folder.mkdir(parents=True,exist_ok=True)
         try:
-            source=folder/'input.wav';source.write_bytes(payload);ctx.pcm_duration(source,minimum=.1)
+            source=folder/'input.wav'
+            ctx.read_wav_upload(handler,source,ctx.MAX_REFERENCE_BYTES)
+            ctx.pcm_duration(source,minimum=.1)
             bpm=float(query['bpm'][0]) if query.get('bpm') else None
             if bpm is not None and not 30<=bpm<=240:raise ValueError('Revisá el ritmo.')
             request={'mode':mode,'style':query.get('style',['rock'])[0][:32],

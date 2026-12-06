@@ -5,7 +5,7 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.19';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.22';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
   const songApiVersion=20;
@@ -1075,19 +1075,39 @@
       async function produce({mode,blob,style,instrument,bpm,events,report}){
         productionCancelled=false;
         const status=await connect();
-        if(status.songApi<23||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
+        if(!(status.songApi>=24)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
         const id=newId();productionJobs.add(id);
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
-        let result=await api('/production/start?'+new URLSearchParams({id,mode,style,caption:(genres[style]?.[1]||'Pop rock with electric rhythm guitar, bass guitar and acoustic drum kit')+'. Instrumental accompaniment of the source recording. Keep its tempo, rhythm and phrase timing. No singing, no spoken words, no added vocal effects.',...(instrument?{instrument}:{}),...(bpm?{bpm:String(bpm)}:{}),...(events?{events:JSON.stringify(events)}:{})}),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav},60000);
+        const query=new URLSearchParams({id,mode,style,caption:(genres[style]?.[1]||'Pop rock with electric rhythm guitar, bass guitar and acoustic drum kit')+'. Instrumental accompaniment of the source recording. Keep its tempo, rhythm and phrase timing. No singing, no spoken words, no added vocal effects.',...(instrument?{instrument}:{}),...(bpm?{bpm:String(bpm)}:{}),...(events?{events:JSON.stringify(events)}:{})});
+        const connectionPending='La conexión local se interrumpió. Consultando el mismo pedido…';
+        let result,confirmed=false,misses=0;
+        try{
+          result=await api('/production/start?'+query,{method:'POST',headers:{'Content-Type':'audio/wav'},body:wav},60000);
+          confirmed=true;
+        }catch(error){
+          if(!isConnectionError(error)&&!(error instanceof SyntaxError))throw error;
+          result={state:'running',message:connectionPending};
+        }
         while(!productionCancelled&&result.state==='running'){
           report?.(result.message||'Preparando las capas de la propuesta…');
-          await new Promise(resolve=>setTimeout(resolve,1200));
+          await new Promise(resolve=>setTimeout(resolve,misses?Math.min(5000,1800+misses*500):1800));
           if(productionCancelled)break;
-          result=await api('/production/jobs/'+id,{cache:'no-store'},12000);
+          try{
+            result=await api('/production/jobs/'+id,{cache:'no-store'},12000);
+            confirmed=true;misses=0;
+          }catch(error){
+            if(!isConnectionError(error)&&!(error instanceof SyntaxError)&&(confirmed||error.status!==404))throw error;
+            if(++misses>=8){
+              const pending=Error('El iniciador dejó de responder durante la producción. Tu audio original sigue guardado.');
+              pending.productionId=id;
+              throw pending;
+            }
+            result={state:'running',message:connectionPending};
+          }
         }
         if(productionCancelled||result.state==='cancelled')throw Error('Producción cancelada.');
-        if(result.state!=='done'){const error=Error(result.message||'No se pudo preparar la propuesta. El original sigue disponible.');error.productionId=id;throw error;}
+        if(result.state!=='done'){const error=Error(result.message||'No se pudo preparar la propuesta. El original sigue disponible.');error.productionId=id;error.code=result.errorCode;throw error;}
         result={...result,...result.manifest};
         const layers=[];
         for(const layer of result.layers||[]){
@@ -1105,7 +1125,7 @@
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         hasUploadedSource:uploadRoots([...libraryEntries.values(),source]).has(String(source.id)),
         trialGroup:group,nextTrialIndex,
-        productionReadiness(){const data=initiator.data,ready=data?.songApi>=23&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!data||data.songApi<23||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!data||data.songApi<23?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
+        productionReadiness(){const data=initiator.data,updated=data?.songApi>=24,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
         onReadProductionLog:id=>api('/production/logs/'+id,{cache:'no-store'}),onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
         onRenderProduction:async archive=>(await request('/production/mix',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive},180000)).blob(),
         loadProduction:async()=>{

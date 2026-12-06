@@ -18,7 +18,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 23
+SONG_API = 24
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -89,12 +89,17 @@ def missing_checkpoints(root):
 
 def memory_error_status(message, exit_code=0):
     detail = str(message).casefold()
-    if not ((exit_code & 0xffffffff) == 0xc000012d or getattr(message, 'winerror', None) == 1455
+    code = (exit_code or 0) & 0xffffffff
+    if (code == 0xc000012d or getattr(message, 'winerror', None) == 1455
             or re.search(r'\b(?:os error|winerror|error del sistema)\s*[:=]?\s*1455\b', detail)
             or 'paging file is too small' in detail or 'archivo de paginación es demasiado pequeño' in detail):
-        return None
-    return {'state': 'error', 'errorCode': 'windows_commit_limit', 'progress': 0,
-            'message': 'Windows se quedó sin memoria virtual al cargar el motor (error 1455).'}
+        return {'state': 'error', 'errorCode': 'windows_commit_limit', 'progress': 0,
+                'message': 'Windows se quedó sin memoria virtual al cargar el motor.'}
+    if (isinstance(message, MemoryError) or code == 0xc0000017
+            or re.search(r'(?:\bmemoryerror:|std::bad_alloc|defaultcpuallocator.*(?:alloc|memory))', detail)):
+        return {'state': 'error', 'errorCode': 'memory_exhausted', 'progress': 0,
+                'message': 'Se agotó la memoria disponible para el motor de música.'}
+    return None
 
 
 def install_checkpoint_reader(cache, status):
@@ -327,7 +332,7 @@ def run(root, folder):
             memory=torch.cuda.get_device_properties(0).total_memory/1024**3 if torch.cuda.is_available() else 0
             device=production_device(memory)
             options.update(device=device,compile_model=False,quantization=None,offload_to_cpu=device!='cpu',offload_dit_to_cpu=False)
-            status('running','Preparando acompañamiento con el modelo base'+(' en CPU para la memoria de tu equipo…' if device=='cpu' else '…'),.10)
+            status('running','Cargando el modelo de acompañamiento'+(' en CPU…' if device=='cpu' else '…'),.10,enginePhase='model')
         print('[SALMOS] songApi='+str(SONG_API)+' production='+str(bool(request.get('productionInstrumental')))+' settings='+json.dumps(options),flush=True)
         if not options['compile_model']:os.environ['TORCH_COMPILE_DISABLE']='1'
         message, ok = handler.initialize_service(project_root=str(root), config_path=plan['model'],**options)
