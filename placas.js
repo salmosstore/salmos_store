@@ -10,10 +10,46 @@
   function fileDownload(file){const url=URL.createObjectURL(file),a=el('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
   function modal(title){const d=el('dialog','plate-viewer515'),head=el('header'),h=el('h2','',title),close=btn('×',()=>d.close());close.setAttribute('aria-label','Cerrar');head.append(h,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}
   function statText(d){return `${Number(d.downloads)||0} descargas · ${Number(d.shares)||0} compartidas · ${Number(d.devices)||0} dispositivos`;}
+  function plateSupport(item,dialog,getView){
+    const aliasValue='salmos.store',support=el('section','plate-support515'),follow=el('a','','Seguir en Instagram');
+    follow.href='https://www.instagram.com/salmos_store/';follow.target='_blank';follow.rel='noopener noreferrer';
+    const choices=el('div','plate-support-choices'),form=el('form','plate-support-payment'),status=el('p','plate-support-status');
+    choices.hidden=form.hidden=true;status.setAttribute('role','status');
+    const alias=btn('Alias: '+aliasValue,()=>{
+      choices.hidden=!choices.hidden;alias.setAttribute('aria-expanded',String(!choices.hidden));
+      if(choices.hidden)form.hidden=true;
+    });
+    alias.setAttribute('aria-expanded','false');
+    const copy=btn('Copiar alias',async()=>{
+      try{await navigator.clipboard.writeText(aliasValue);status.textContent='Alias copiado.';}
+      catch{status.textContent='Alias para transferencias: '+aliasValue;}
+    });
+    const pay=btn('Aportar con Mercado Pago',()=>{form.hidden=false;amount.focus();});
+    const label=el('label','','Monto en pesos'),amount=el('input'),submit=el('button','','Continuar a Mercado Pago');
+    amount.type='text';amount.inputMode='decimal';amount.placeholder='Ej. 2500';amount.required=true;submit.type='submit';
+    label.append(amount);form.append(label,submit);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const match=/^([0-9]+)(?:[.,]([0-9]{1,2}))?$/.exec(amount.value.trim());
+      const cents=match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):0;
+      if(!Number.isSafeInteger(cents)||cents<=0){status.textContent='Ingresá el monto en pesos, con hasta dos decimales.';amount.focus();return;}
+      submit.disabled=true;status.textContent='Abriendo Mercado Pago…';
+      try{
+        const result=await api('/api/support/mercadopago',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({amountCents:cents,id:item.id,view:getView()})});
+        const url=new URL(result.initPoint);
+        if(!['https://www.mercadopago.com.ar','https://www.mercadopago.com'].includes(url.origin)||url.username||url.password)throw Error('No se recibió un enlace válido. Podés copiar el alias para transferir.');
+        if(dialog.open)location.assign(url.href);
+      }catch(error){status.textContent=error.message;}finally{submit.disabled=false;}
+    };
+    choices.append(copy,pay,form);
+    support.append(el('p','','Si esta placa te acompañó, podés apoyar a SALMOS.'),follow,alias,choices,status);
+    return support;
+  }
   async function open(item,{admin=false,viewId=item.viewId}={}){
     const mediaType=String(item.mime_type||'image/png'),isVideo=mediaType.startsWith('video/'),isPdf=mediaType.includes('pdf'),d=modal(item.title||'Imagen de SALMOS'),image=el(isVideo?'video':isPdf?'iframe':'img','plate-full-image515'),actions=el('div','plate-actions515'),stats=el('p','plate-stats515'),personal=el('small','plate-personal515'),status=el('p','plate-status515');image.src=item.url;if(isVideo){image.controls=true;image.playsInline=true;}if(isPdf)image.title=item.title||'Flyer';image.alt=item.reference||item.title||'Placa de SALMOS';stats.textContent=statText(item);status.setAttribute('role','status');
-    const support=el('section','plate-support515'),follow=el('a','', 'Seguir en Instagram'),alias=btn('Alias: salmos.store',async()=>{try{await navigator.clipboard.writeText('salmos.store');alias.textContent='✓ Alias copiado';}catch{status.textContent='Alias para transferencias: salmos.store';}});follow.href='https://www.instagram.com/salmos_store/';follow.target='_blank';follow.rel='noopener noreferrer';support.append(el('p','','Si esta placa te acompañó, podés apoyar a SALMOS.'),follow,alias);
     const versions=[item,...(item.views||[])];let current=versions.find(v=>v.viewId===viewId)||item,file,fetchTurn=0;
+    const support=plateSupport(item,d,()=>current!==item?current.viewId:undefined);
     const record=async kind=>{if(admin)return;try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),event:crypto.randomUUID(),kind})});Object.assign(item,data);stats.textContent=statText(data);personal.textContent=`Desde este dispositivo: ${data.mine?.downloads||0} descargas · ${data.mine?.shares||0} compartidas`;document.querySelectorAll('[data-plate-count="'+item.id+'"]').forEach(e=>e.textContent=statText(data));}catch{status.textContent='La imagen está disponible; el contador no pudo actualizarse.';}};
     const download=btn('Descargar',()=>{if(file){fileDownload(file);void record('download');}}),share=btn('Compartir',()=>{if(!file)return;if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){navigator.share({files:[file]}).then(()=>record('share')).catch(e=>{if(e.name!=='AbortError')status.textContent='No se pudo compartir la imagen.';});}else{window.open('https://wa.me/?text='+encodeURIComponent((item.reference||item.title||'Placa de SALMOS')+' '+new URL('/?'+(item.kind==='flyer'?'flyer=':'placa=')+item.id+(current!==item?'&vista='+encodeURIComponent(current.viewId):''),location.origin).href),'_blank','noopener');void record('share');}});download.disabled=share.disabled=true;actions.append(download,share);d.append(image,actions,stats,personal,support,status);
     const gallery=el('div','plate-views519');

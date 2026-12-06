@@ -5,3 +5,10 @@
 .plates-gallery-head517 h2 small{display:inline-block;line-height:1.2;font-size:.62em;font-weight:500;margin-inline-start:.45em;color:var(--muted,currentColor)}
 
 .plate-views519{display:flex;gap:6px;overflow-x:auto;margin:.5rem 0}.plate-views519 button{display:grid;gap:3px;flex:none;border:1px solid currentColor;background:transparent;color:inherit;border-radius:8px;padding:4px}.plate-views519 img{height:44px;width:40px;object-fit:contain}.plate-views519 [aria-pressed=true]{outline:2px solid currentColor;outline-offset:-3px}
+.plate-support-choices:not([hidden]){display:flex;justify-content:center;flex-wrap:wrap;gap:4px}
+.plate-support-payment:not([hidden]){display:flex;flex-basis:100%;justify-content:center;align-items:flex-end;flex-wrap:wrap;gap:8px;padding:8px 0}
+.plate-support-payment label{display:grid;gap:4px;text-align:left;font-size:.9rem}
+.plate-support-payment input{width:10em;box-sizing:border-box;min-height:42px;border:1px solid #ac668b;border-radius:12px;padding:8px 12px;background:#fff;color:#422536;font:inherit}
+.plate-support-payment button{margin:0}
+.plate-support-status{margin:4px 0 0;font-size:.9rem}
+.plate-support-status:empty{display:none}
