@@ -5,7 +5,7 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.24';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.25';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
   const songApiVersion=20;
@@ -1451,5 +1451,5 @@
   window.SalmosAudioStudio={install,createSongJob,isConnectionError,songTiming,songTimingError,songTimingText,durationText,
     maxSongDuration,monitorInitiator,generationBar,generationState,createSongFilter,renderSongGallery,
     songName,uploadRoots,syncSongPlayback,revealSong,openSongDownload,createTrackReader,lyricsCheckText,versionSettings,prepareReference,
-    localAudioUnavailable,jobOffline};
+    localAudioUnavailable,jobOffline,launcherFile};
 })();

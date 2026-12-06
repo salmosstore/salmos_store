@@ -261,100 +261,107 @@ def vocal_notes(analysis):
 
 
 def guitar_phrases(analysis):
-    """Find entrances and chord-length stretches from the singer's melody."""
-    notes=vocal_notes(analysis)
+    """Group the voice by its breaths and estimate tuning from settled notes."""
+    notes = vocal_notes(analysis)
     if not notes:
-        return [],0.
-    strengths=np.asarray([min(end-start,.65)*level for start,end,_,level,_ in notes])
-    offsets=np.asarray([offset for *_,offset in notes])
-    mean=np.average(np.exp(2j*np.pi*offsets),weights=strengths)
-    tuning=float(np.clip(np.angle(mean)/(2*np.pi),-.35,.35)) if abs(mean)>.50 else 0.
-    period=60/analysis['bpm']
-    beats=np.asarray(analysis['beats'])
-    split=[0]
-    for i in range(1,len(notes)):
-        if notes[i][0]-notes[i-1][1]>max(.40,period*.95):
-            split.append(i)
-    split.append(len(notes))
-    phrases=[]
-    for a,b in zip(split[:-1],split[1:]):
-        phrase=notes[a:b]
-        index=0
-        while index<len(phrase):
-            at=phrase[index][0]
-            end=index+1
-            while end<len(phrase) and phrase[end][0]-at<3.1*period:
-                end+=1
-            phrase_end=phrase[end-1][1]
-            if phrase_end-at>=period*.35:
-                nearest=float(beats[np.abs(beats-at).argmin()]) if len(beats) else at
-                # A close beat supports the entrance; otherwise follow where
-                # the recording really begins the phrase.
-                start=nearest if abs(nearest-at)<min(.095,period*.20) else at
-                phrases.append((max(0.,start),phrase_end,phrase[index:end]))
-            index=end
-    return phrases,tuning
+        return [], 0.
+    strengths = [min(end-start, .65)*level for start, end, _, level, _ in notes]
+    offsets = np.asarray([note[4] for note in notes])
+    tuning = np.average(np.exp(2j*np.pi*offsets), weights=strengths)
+    tuning = float(np.clip(np.angle(tuning)/(2*np.pi), -.35, .35)) if abs(tuning) > .50 else 0.
+    breath = max(.32, .70*60/analysis['bpm'])
+    phrases = [[notes[0]]]
+    for note in notes[1:]:
+        if note[0] - phrases[-1][-1][1] > breath:
+            phrases.append([])
+        phrases[-1].append(note)
+    return phrases, tuning
 
 
-def phrase_chord(notes,analysis,previous):
-    weights=np.zeros(12)
-    for start,end,note,level,_ in notes:
-        weights[note%12]+=min(end-start,.80)*np.sqrt(level)
-    weights[notes[0][2]%12]+=.09
-    weights[notes[-1][2]%12]+=.07
-    weights/=max(float(weights.sum()),1e-8)
-    tonic=analysis['tonic']
-    scale={0,2,3,5,7,8,10} if analysis['minor'] else {0,2,4,5,7,9,11}
-    def score(root,third):
-        pcs={(root+interval)%12 for interval in (0,third,7)}
-        coverage=sum(weights[p] for p in pcs)
-        dissonance=sum(weights[p]*.13 for p in range(12) if p not in pcs and
-                       ((p+1)%12 in pcs or (p-1)%12 in pcs))
-        scale_fit=sum((p-tonic)%12 in scale for p in pcs)
-        return coverage-dissonance+(scale_fit-2)*.11+.04*(root==tonic)+.14*((root,third)==previous)
-    root,third=max(((root,third) for root in range(12) for third in (3,4)),key=lambda chord:score(*chord))
-    support=weights[root]+weights[(root+third)%12]+weights[(root+7)%12]
-    # A melody with no defining third gets a soft, open voicing instead of
-    # guessing major or minor underneath bends in the sung notes.
-    has_third=weights[(root+third)%12]>.15 and weights[(root+7-third)%12]<.14 and support>.60
-    return root,third,has_third,support
+def phrase_chord(notes, analysis, previous):
+    weights = np.zeros(12)
+    for start, end, note, level, _ in notes:
+        weights[note % 12] += min(end-start, .75)*np.sqrt(level)
+    weights /= max(float(weights.sum()), 1e-8)
+    tonic = analysis['tonic']
+    scale = {0, 2, 3, 5, 7, 8, 10} if analysis['minor'] else {0, 2, 4, 5, 7, 9, 11}
+
+    def score(root, third):
+        tones = {(root+interval) % 12 for interval in (0, third, 7)}
+        support = sum(weights[tone] for tone in tones)
+        clashes = sum(weights[pitch] for pitch in range(12) if pitch not in tones and
+                      any((pitch-tone) % 12 in (1, 6, 11) for tone in tones))
+        in_scale = sum((tone-tonic) % 12 in scale for tone in tones)
+        return support-.38*clashes+.13*(in_scale-2)+.09*((root, third) == previous)+.04*(root == tonic)
+
+    return max(((root, third) for root in range(12) for third in (3, 4)), key=lambda chord: score(*chord))
 
 
-def put_phrase_guitar(analysis,target,place,guitar_note,style):
-    phrases,tuning=guitar_phrases(analysis)
-    period=60/analysis['bpm']
-    previous=None
-    events=[]
-    for start,end,notes in phrases:
-        root,third,has_third,coverage=phrase_chord(notes,analysis,previous)
-        if coverage<.48:
+def consonant_hold(midi, hit, end, notes):
+    """Release a string before it clashes with an upcoming sustained vocal note."""
+    for onset, release, lead, _, _ in notes:
+        if onset >= end:
+            break
+        if release-hit < .07:
             continue
-        previous=(root,third)
-        bass=43+(root-43)%12
-        chord=[bass,bass+7,bass+12]
-        if has_third:chord.append(bass+12+third)
-        length=end-start
-        # Start softly on the actual phrase and leave space around consonants.
-        # A second group of strings belongs to a sustained phrase, not to an
-        # identical drum pattern repeated in every measure.
-        start+=min(.03,period*.07)
-        if style=='reggae':start+=period*.35
-        gain=(.52 if has_third else .42)*min(1.,.70+coverage*.36)
-        hold=min(max(.27,length+.10),period*1.95)
-        for i,midi in enumerate(chord):
-            offset=(.013 if i%2 else .011)*i
-            place(target,guitar_note(midi+tuning,hold-offset),start+offset,gain/(i+1)**.45)
-        events.append({'time':round(start,4),'root':root,'minor':third==3})
-        if length>period*2.3 and len(notes)>=2:
-            # Answer a later note in the same phrase with two quieter strings.
-            accents=[note for note in notes[1:] if start+period*.9<note[0]<end-period*.27]
-            if accents:
-                at,_,lead,_,_=min(accents,key=lambda note:abs(note[0]-(start+period*1.95)))
-                upper=[midi for midi in chord[1:] if (midi-lead)%12 not in (1,11)]
-                if upper:
-                    for i,midi in enumerate(upper[-2:]):
-                        place(target,guitar_note(midi+tuning,min(.64,end-at+.12)),at+i*.028,.23)
-                    events.append({'time':round(at,4),'root':root,'minor':third==3})
+        if (midi-lead) % 12 not in (0, 3, 4, 5, 7, 8, 9):
+            end = min(end, onset)
+            break
+    return max(0., end-hit)
+
+
+def put_phrase_guitar(analysis, target, place, guitar_note, style):
+    phrases, tuning = guitar_phrases(analysis)
+    period = 60/analysis['bpm']
+    beats = np.asarray(analysis['beats'])
+    offbeats = (beats[1:]+beats[:-1])/2
+    accents = np.sort(np.r_[beats, offbeats])
+    previous_chord = None
+    previous_bass = 48
+    events = []
+    for phrase in phrases:
+        last_hit = -np.inf
+        phrase_peak = max(note[3] for note in phrase)
+        for index, (onset, release, lead, strength, _) in enumerate(phrase):
+            if onset-last_hit < .80*period:
+                continue
+            # Short passing syllables get space. The first or sustained note
+            # supplies the attack, with a nearby beat only when it fits.
+            if index and release-onset < .16 and strength < phrase_peak*.6:
+                continue
+            near = float(accents[np.abs(accents-onset).argmin()]) if len(accents) else onset
+            hit = max(onset+.015, near) if abs(near-onset) < min(.080, .17*period) else onset+.025
+            if style == 'reggae' and len(offbeats):
+                upbeat = float(offbeats[np.abs(offbeats-onset).argmin()])
+                if abs(upbeat-onset) < .16:
+                    hit = max(onset+.015, upbeat)
+            if release-hit < .075:
+                continue
+            context = [note for note in phrase[max(0,index-1):] if note[0] < hit+1.45*period]
+            root, third = phrase_chord(context, analysis, previous_chord)
+            finish = min(phrase[-1][1]+.055, hit+max(.27, min(1.20*period, release-hit+.16)))
+            pitches = tuple(dict.fromkeys((root, (root+7) % 12, (root+third) % 12, lead % 12)))
+            strings = []
+            for pitch in pitches:
+                position = 43+(pitch-43) % 12
+                if position+12 < lead-7 and abs(position+12-previous_bass) < abs(position-previous_bass):
+                    position += 12
+                sustain = consonant_hold(position,hit,finish,phrase[index:])
+                if sustain >= .10:
+                    strings.append((position,sustain))
+            if not strings:
+                continue
+            # Use at most two notes. A single note works under a passing chord
+            # when the remaining tones would get in the way of the melody.
+            for order, (midi, hold) in enumerate(strings[:2]):
+                spread = order*.024
+                if hold-spread >= .085:
+                    gain = (.50, .30)[order] if index == 0 else (.39, .23)[order]
+                    place(target,guitar_note(midi+tuning,hold-spread),hit+spread,gain)
+            events.append({'time':round(hit,4),'root':root,'minor':third==3})
+            previous_chord = (root,third)
+            previous_bass = strings[0][0]
+            last_hit = hit
     return events
 
 

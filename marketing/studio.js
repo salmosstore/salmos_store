@@ -3,7 +3,7 @@
   'use strict';
   const C=window.SalmosReelsCore,T=window.SalmosEditorTools,$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
   const canvas=$('#preview'),ctx=canvas.getContext('2d'),media=new Map(),history=[],future=[];
-  let project,starterProjectId,active=0,time=0,playing=false,startClock=0,frameId=0,recording=null,recordStream=null,exporting=false,cancelled=false,toastTimer,autosaveTimer,localReady=false,localHealth=null,drawSequence=0,drag=null;
+  let project,starterProjectId,active=0,time=0,playing=false,startClock=0,frameId=0,recording=null,recordStream=null,exporting=false,cancelled=false,toastTimer,autosaveTimer,localReady=false,drawSequence=0,drag=null;
   let audioCtx,audioDestination,master,musicAudio,voiceAudio,musicNode,voiceNode,videoNodes=new Map();
   const defaultScene=()=>({id:C.uid(),template:'pencil',duration:5,headline:'Tu idea empieza acá.',detail:'creer amar crear',cta:'Descubrí SALMOS',base:null,stamp:null,final:null,video:null,background:null,baseName:'',stampName:'',placement:{x:.31,y:.27,w:.38,rotation:0},bounds:null,rows:18,zoom:1.15,demo:true});
   const newProject=()=>({format:'SALMOS_REELS',version:1,id:C.uid(),title:'Mi primer reel',palette:'pink',ratio:'9:16',font:'Arial',textColor:'#34242f',textSize:48,textPosition:'top',bold:true,italic:false,outline:false,showBrand:false,pencilText:'SALMOS',transition:'fade',logo:null,narration:'En SALMOS, tus ideas toman forma. Conocé nuestros productos y consultanos por las opciones de personalización.',audio:{voiceRate:1,voiceBass:0,voiceTreble:0,music:null,musicName:'',musicVolume:.8,musicStart:0,musicEnd:0,musicLoop:true,voice:null,voiceName:'',voiceVolume:1,voiceOffset:0,duck:true,clipAudio:false},scenes:[{...defaultScene(),...demoAssets()}]});
@@ -97,6 +97,12 @@
   function syncSound(){const a=project.audio,total=C.totalDuration(project.scenes),voicePosition=(time-C.clamp(a.voiceOffset??0,0,360))*C.clamp(a.voiceRate??1,.6,1.6),voiceActive=!!voiceAudio&&voicePosition>=0&&(voicePosition<(Number.isFinite(voiceAudio.duration)?voiceAudio.duration:(voiceAudio._knownDuration||Infinity))),fade=Math.min(1,time/.3,(total-time)/.5);if(musicAudio){const musicPosition=time*C.clamp(a.musicRate??1,.5,2);musicAudio.playbackRate=C.clamp(a.musicRate??1,.5,2);musicAudio.preservesPitch=true;const duration=Number.isFinite(musicAudio.duration)?musicAudio.duration:0,start=C.clamp(a.musicStart,0,Math.max(0,duration-.05)),end=a.musicEnd>start?Math.min(a.musicEnd,duration):duration,length=Math.max(.05,end-start),enabled=a.musicLoop||musicPosition<length;syncOneAudio(musicAudio,start+(a.musicLoop?musicPosition%length:musicPosition),enabled);if(musicNode)musicNode.gain.gain.setTargetAtTime(a.musicVolume*(a.duck&&voiceActive?.6:1)*musicEnvelope519(time,total,a.musicFadeOut)*musicSceneEnvelope12(time),audioCtx.currentTime,.03);}if(voiceAudio){voiceAudio.playbackRate=C.clamp(a.voiceRate??1,.6,1.6);voiceAudio.preservesPitch=true;}if(voiceNode){voiceNode.bass.gain.value=C.clamp(a.voiceBass??0,-12,12);voiceNode.treble.gain.value=C.clamp(a.voiceTreble??0,-12,12);}syncOneAudio(voiceAudio,Math.max(0,voicePosition),voiceActive);if(voiceNode)voiceNode.gain.gain.setTargetAtTime((voiceActive?a.voiceVolume:0)*Math.max(0,fade),audioCtx.currentTime,.03);const at=C.sceneAt(project.scenes,time);for(const s of project.scenes)if(s.video){const v=asset(s.video,true),isActive=s===at?.scene;if(isActive){v.muted=!a.clipAudio;const trimStart=s.videoTrimStart||0,trimEnd=s.videoTrimEnd||v.duration,pos=s.videoTrimEnd?trimStart+Math.min(at.local,Math.max(0,trimEnd-trimStart-.03)):at.local%v.duration;if(Number.isFinite(v.duration)&&v.duration>0&&Math.abs(v.currentTime-pos)>.08)v.currentTime=pos;if(s.videoTrimEnd&&at.local>=Math.max(0,(s.videoTrimEnd-(s.videoTrimStart||0))))v.pause();else if(v.paused)v.play().catch(()=>{});}else v.pause();const node=videoNodes.get(v);if(node)node.gain.gain.value=isActive&&a.clipAudio?1:0;}for(const s of project.scenes)if(isVideoSource(s.background)){const v=asset(s.background,true),isActive=s===at?.scene;v.muted=true;if(isActive){if(Number.isFinite(v.duration)&&v.duration>0&&Math.abs(v.currentTime-at.local%v.duration)>.25)v.currentTime=at.local%v.duration;if(v.paused)v.play().catch(()=>{});}else v.pause();}}
   function stopSound(){$$('audio').forEach(a=>a.pause());musicAudio?.pause();voiceAudio?.pause();for(const value of media.values())if(value instanceof HTMLVideoElement)value.pause();}
   function refreshMusicPlayback15(){
+    if(musicPlacedPlay){
+      const label=playing?'Pausar el reel':'Escuchar con el reel';
+      musicPlacedPlay.textContent=playing?'Ⅱ':'▶';
+      musicPlacedPlay.title=label;
+      musicPlacedPlay.setAttribute('aria-label',label);
+    }
     for(const button of $$('[data-music-track]')){
       const active=playing&&button.dataset.musicTrack===selectedMusic10?.id;
       button.textContent=(active?'Ⅱ ':'▶ ')+button.dataset.musicTrackName;
@@ -118,25 +124,28 @@
   async function setAudio(file,kind){await cancelMusicTrial();pause();const src=await fileData(file,'audio');checkpoint();project.audio[kind]=src;project.audio[kind+'Name']=file.name;if(kind==='music'){delete project.audio.musicCredit;delete project.audio.musicAssetId;}await setupAudioElements();syncForm();changed();}
   function blobData(blob){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob);});}
   let lastExportURL=null;
-  async function showExportDownload(blob,name,profile='standard'){
-    if(lastExportURL)URL.revokeObjectURL(lastExportURL);
-    lastExportURL=URL.createObjectURL(blob);
-    let link=$('#lastExport');
-    if(!link){link=document.createElement('a');link.id='lastExport';link.className='button primary';link.style.margin='6px 0';$('#previewHint').before(link);}
-    link.href=lastExportURL;link.download=name;
-    link.textContent=profile==='whatsapp'?'↓ Descargar MP4 liviano':'↓ Descargar último video';
-    try{
-      await dbAction('exports','readwrite',store=>{
-        const request=store.get(project.id);
-        request.onsuccess=()=>{
-          const prior=request.result||{id:project.id},media={blob,name,updatedAt:Date.now()};
-          store.put(profile==='whatsapp'?{...prior,whatsapp:media}:{...prior,...media});
-        };
-      });
-      await saveRecord();
-    }catch(error){notify('El video está listo para descargar; no se pudo conservar una copia local.','error');}
-    if(shareAfterExport){shareAfterExport=false;shareVideoDialog(blob,name);}
-    else link.click();
+  async function rememberVideoExport(entry,compact){
+    const id=String(project.id);
+    await dbAction('exports','readwrite',store=>{
+      const request=store.get(id);
+      request.onsuccess=()=>{
+        const prior=request.result||{id};
+        store.put(compact?{...prior,whatsapp:entry}:{...prior,...entry});
+      };
+    });
+  }
+  function presentVideo(entry,{record,sharing},compact){
+    const {blob,name}=entry,source=record||project;
+    if(!record){
+      if(lastExportURL)URL.revokeObjectURL(lastExportURL);
+      lastExportURL=URL.createObjectURL(blob);
+      let link=$('#lastExport');
+      if(!link){link=document.createElement('a');link.id='lastExport';link.className='button primary';link.style.margin='6px 0';$('#previewHint').before(link);}
+      link.href=lastExportURL;link.download=name;
+      link.textContent=compact?'↓ Descargar MP4 liviano':'↓ Descargar último video';
+    }
+    if(sharing)shareVideoDialog(blob,name,source.title,source.audio?.musicCredit);
+    else download(blob,name);
   }
   function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
   const filename=()=>String(project.title||'SALMOS-reel').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]+/gi,'-').slice(0,70);
@@ -531,90 +540,162 @@
   }
   async function connectLocal(){try{$('#localStatus').textContent='Conectando…';const data=await(await helperFetch('/api/health')).json();if(data.version<3)throw Error('Programa anterior: usá Actualizar conexión local y abrí el archivo descargado.');
       if(data.music?.setup?.state!=='ready')throw Error('Esperá a que el iniciador diga SALMOS listo.');
-      localHealth=data;localReady=true;syncNarrationGate();const voices=$('#ttsVoice'),previous=voices.value;voices.replaceChildren();for(const v of data.voices||[])voices.add(new Option(v.name,v.id));if([...voices.options].some(o=>o.value===previous))voices.value=previous;$('#localStatus').textContent='Conectado · '+(data.ffmpeg?'MP4 disponible':'MP4 sin instalar');$('#ttsStatus').textContent=data.tts?'Conectado. Elegí una voz, escuchá una muestra y generá el relato.':'No hay voces disponibles. Usá Actualizar conexión local para prepararlas.';notify('Programa local conectado.');return !!data.tts;}catch(e){localReady=false;$('#localStatus').textContent=e.message.includes('anterior')?e.message:'Abrí tu conexión local de SALMOS o usá Actualizar conexión local. Si Chrome pide acceso a tu red local, ese permiso conecta el editor con el programa de tu PC.';$('#ttsStatus').textContent=$('#localStatus').textContent;notify($('#localStatus').textContent,'error');return false;}}
+      localReady=true;syncNarrationGate();const voices=$('#ttsVoice'),previous=voices.value;voices.replaceChildren();for(const v of data.voices||[])voices.add(new Option(v.name,v.id));if([...voices.options].some(o=>o.value===previous))voices.value=previous;$('#localStatus').textContent='Conectado · '+(data.ffmpeg?'MP4 disponible':'MP4 sin instalar');$('#ttsStatus').textContent=data.tts?'Conectado. Elegí una voz, escuchá una muestra y generá el relato.':'No hay voces disponibles. Usá Actualizar conexión local para prepararlas.';notify('Programa local conectado.');return !!data.tts;}catch(e){localReady=false;$('#localStatus').textContent=e.message.includes('anterior')?e.message:'Abrí tu conexión local de SALMOS o usá Actualizar conexión local. Si Chrome pide acceso a tu red local, ese permiso conecta el editor con el programa de tu PC.';$('#ttsStatus').textContent=$('#localStatus').textContent;notify($('#localStatus').textContent,'error');return false;}}
   function syncNarrationGate(){
     for(const key of ['tts','ttsSample'])$('#'+key).disabled=!localReady;
   }
   async function generateTts(sample=false){commitVoiceSettings18();if(!project.narration.trim())return notify('Escribí primero el texto de la narración.','error');if(!await connectLocal())return;const buttons=[$('#tts'),$('#ttsSample')];buttons.forEach(b=>b.disabled=true);$('#ttsStatus').textContent=sample?'Preparando muestra…':'Generando narración…';pause();try{const text=sample?project.narration.slice(0,180):project.narration;const cacheKey=JSON.stringify({text,voice:$('#ttsVoice').value,pitch:Number($('#ttsPitch').value)});let blob=ttsCache11.get(cacheKey);if(!blob){blob=await(await helperFetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice:$('#ttsVoice').value,pitch:Number($('#ttsPitch').value)})})).blob();ttsCache11.set(cacheKey,blob);if(ttsCache11.size>6)ttsCache11.delete(ttsCache11.keys().next().value);}const audition=$('#ttsAudition');if(audition.src.startsWith('blob:'))URL.revokeObjectURL(audition.src);audition.src=URL.createObjectURL(blob);audition.hidden=false;if(sample){await audition.play();$('#ttsStatus').textContent='Esta es una muestra de hasta 180 caracteres. No reemplazó tu narración.';}else{checkpoint();project.audio.voice=await blobData(blob);project.audio.voiceName='Relator · '+$('#ttsVoice').selectedOptions[0].textContent;await setupAudioElements();syncForm();changed();$('#ttsStatus').textContent='Narración agregada. Tocá Ver reel para escucharla con la escena y la música. Se incluye al exportar.';notify('Narración lista dentro del reel.');return true;}}catch(e){$('#ttsStatus').textContent=e.message;notify(e.message,'error');}finally{syncNarrationGate();}}
   async function toggleRecord(){if(recording){recording.stop();return;}if(exporting)return;pause();try{recordStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});const type=['audio/webm;codecs=opus','audio/mp4','audio/webm'].find(t=>MediaRecorder.isTypeSupported(t));recording=new MediaRecorder(recordStream,type?{mimeType:type}:{});const chunks=[];recording.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recording.onstop=async()=>{const mime=recording.mimeType;recordStream.getTracks().forEach(t=>t.stop());recording=null;recordStream=null;$('#record').textContent='● Grabar mi voz';$('#recordState').textContent='Grabación terminada.';try{checkpoint();project.audio.voice=await blobData(new Blob(chunks,{type:mime}));project.audio.voiceName='Mi voz · '+new Date().toLocaleTimeString('es-AR');await setupAudioElements();syncForm();changed();}catch(e){notify(e.message,'error');}};recording.onerror=()=>{recordStream?.getTracks().forEach(t=>t.stop());recording=null;$('#record').textContent='● Grabar mi voz';notify('La grabación se interrumpió. Revisá el permiso del micrófono.','error');};recording.start(250);$('#record').textContent='■ Terminar grabación';$('#recordState').textContent='Grabando… hablá cerca del micrófono.';}catch(e){notify('No se pudo abrir el micrófono. Permití su uso en el navegador o subí una grabación.','error');}}
-  async function whatsappEncoderReady(){
-    if(!localHealth?.whatsappExport||!localHealth?.ffmpeg){
-      try{localHealth=await(await helperFetch('/api/health')).json();}
-      catch{throw Error('Abrí el iniciador actualizado para preparar el MP4 liviano.');}
-    }
-    if(!localHealth?.whatsappExport||!localHealth?.ffmpeg)throw Error('Abrí el iniciador actualizado para preparar el MP4 liviano.');
-  }
-  async function makeWhatsappVideo(blob){
-    await whatsappEncoderReady();
-    const body=await (await helperFetch('/api/convert?profile=whatsapp',{method:'POST',headers:{'Content-Type':blob.type},body:blob},360000)).blob();
-    if(body.type!=='video/mp4'||!body.size||body.size>12000000)throw Error('No se pudo preparar un MP4 de hasta 12 MB. Actualizá el iniciador y volvé a exportar.');
-    return body;
-  }
+  const whatsappVideoLimit=12000000;
   const whatsappVideoName=name=>name.replace(/\.(?:mp4|webm)$/i,'')+'-WhatsApp.mp4';
-  async function doExport(profile='standard'){
-    commitVoiceSettings18();
-    if(musicTrial)return notify('Terminá la prueba musical y elegí una pista antes de exportar.');
-    if(exporting||recording)return notify('Terminá la grabación antes de exportar.','error');
-    const compact=profile==='whatsapp',desired=compact?'mp4':$('#exportFormat').value,width=compact?540:Number($('#quality').value);
-    const mp4='video/mp4;codecs=avc1.42E01E,mp4a.40.2',mp4Only='video/mp4;codecs=avc1.42001E,mp4a.40.2';
-    const webm='video/webm;codecs=vp9,opus',fallback='video/webm;codecs=vp8,opus';
-    if(!window.MediaRecorder||!canvas.captureStream)return notify('Este navegador no permite exportar video. Usá una versión actual de Chrome o Edge.','error');
-    const hasAudio=!!(project.audio.music||project.audio.voice||project.audio.clipAudio||(project.audio.sfx||[]).length);
-    const mp4Type=[mp4,mp4Only,...(hasAudio?[]:['video/mp4;codecs=avc1.42E01E'])].find(t=>MediaRecorder.isTypeSupported(t));
-    if(!compact&&desired==='mp4'&&!mp4Type&&(!localReady||!localHealth?.ffmpeg)){
-      setTab('audio');$('#exportDialog').close();
-      return notify('Para MP4 en este navegador, abrí el programa local y tocá «Conectar programa local». También podés exportar WebM.','error');
-    }
-    const mime=desired!=='webm'&&mp4Type?mp4Type:[webm,fallback,'video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
-    if(!mime)return notify('No hay un formato de grabación disponible en este navegador.','error');
-    const oldTime=time;
-    let stream,recorder;
-    exporting=true;cancelled=false;
+  function exportMediaTypes(hasAudio){
+    const audio=hasAudio?',mp4a.40.2':'';
+    const mp4=['avc1.42001f','avc1.4d4028','avc1.64003e','avc3.64003e','avc1.42e01e']
+      .map(codec=>'video/mp4;codecs='+codec+audio);
+    const webm=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+    return {mp4:mp4.filter(type=>MediaRecorder.isTypeSupported(type)),webm:webm.filter(type=>MediaRecorder.isTypeSupported(type))};
+  }
+  let exportEncoding=null;
+  function cancelVideoExport(){cancelled=true;exportEncoding?.abort();}
+  async function convertExportToMp4(blob,compact,duration){
+    $('#busyText').textContent='Preparando el conversor MP4…';$('#exportProgress').value=0;
+    const video=await blob.arrayBuffer();
+    if(cancelled)return blob;
+    const worker=new Worker(new URL('video-encoder.js?v=50.25',location.href)),controller=new AbortController();
+    exportEncoding=controller;
     try{
-      if(compact)await whatsappEncoderReady();
-      pause();$('#exportDialog').close();
-      await prepareMedia();
-      if(project.scenes.some(s=>s.giphy&&!giphyRuntime.has(s.id)))throw Error('Conectá GIPHY para cargar el fondo de este proyecto.');
-      await connectAudio();
-      document.body.classList.add('exporting');$('#busyOverlay').hidden=false;
-      $('#busyText').textContent='Creando tu video…';$('#exportProgress').value=0;
-      const d=dimensions(width);canvas.width=d.w;canvas.height=d.h;time=0;draw();stream=canvas.captureStream(compact?24:30);
+      return await new Promise((resolve,reject)=>{
+        controller.signal.addEventListener('abort',()=>reject(new DOMException('Se canceló la descarga.','AbortError')),{once:true});
+        worker.onerror=()=>reject(Error('No se pudo iniciar el conversor MP4. Volvé a intentar o elegí WebM.'));
+        worker.onmessage=({data})=>{
+          if(data.error)reject(Error(data.error));
+          else if(data.video)resolve(new Blob([data.video],{type:'video/mp4'}));
+          else if(Number.isFinite(data.progress)){
+            $('#busyText').textContent=compact?'Comprimiendo para WhatsApp…':'Convirtiendo a MP4…';
+            $('#exportProgress').value=data.progress;
+          }
+        };
+        worker.postMessage({video,compact,duration},[video]);
+      });
+    }finally{worker.terminate();exportEncoding=null;}
+  }
+  async function recordReelVideo({width,types,hasAudio,compact,videoBits,duration}){
+    const d=dimensions(width);
+    canvas.width=d.w;canvas.height=d.h;time=0;draw();
+    const stream=canvas.captureStream(compact?24:30);
+    let recorder;
+    const rate=videoBits??(width>=1080?12000000:width>=720?6500000:3500000);
+    try{
       if(hasAudio)for(const track of audioDestination.stream.getAudioTracks())stream.addTrack(track.clone());
       const chunks=[];
-      recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:compact?1700000:width>=1080?12000000:width>=720?6500000:3500000,audioBitsPerSecond:compact?128000:192000});
-      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-      const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=e=>reject(new Error(e.error?.message||'Falló la grabación.'));});
-      recorder.start(500);
-      const start=performance.now()+500,duration=C.totalDuration(project.scenes);
+      let recordError;
+      for(const mimeType of types){
+        try{
+          const candidate=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:rate,audioBitsPerSecond:compact?96000:192000});
+          candidate.ondataavailable=event=>{if(event.data.size)chunks.push(event.data);};
+          candidate.start();
+          recorder=candidate;
+          break;
+        }catch(error){recordError=error;}
+      }
+      if(!recorder)throw recordError||Error('Este navegador no puede grabar video. Probá con Chrome o Edge.');
+      const stopped=new Promise(resolve=>{
+        recorder.onstop=resolve;
+        recorder.onerror=event=>{recordError=event.error||Error('Falló la grabación.');resolve();};
+      });
+      recordError=null;
+      const start=performance.now();
       await new Promise(resolve=>{function frame(){
-        if(cancelled){resolve();return;}
-        time=Math.max(0,Math.min(duration,(performance.now()-start)/1000));
-        if(performance.now()>=start)syncSound();
+        if(cancelled||recordError){resolve();return;}
+        time=Math.min(duration,(performance.now()-start)/1000);
+        syncSound();
         draw();$('#exportProgress').value=time/duration;
-        if(performance.now()-start>=duration*1000+250){resolve();return;}
+        if(time>=duration){resolve();return;}
         requestAnimationFrame(frame);
       }requestAnimationFrame(frame);});
-      stopSound();if(recorder.state!=='inactive')recorder.stop();await stopped;
+      stopSound();
+      if(recorder.state!=='inactive')recorder.stop();
+      await stopped;
+      if(recordError)throw recordError;
+      const blob=new Blob(chunks,{type:recorder.mimeType});
+      if(!cancelled&&!blob.size)throw Error('No se pudo grabar el video. Volvé a intentar con la pestaña visible.');
+      return blob;
+    }finally{if(recorder?.state==='recording')recorder.stop();stream.getTracks().forEach(track=>track.stop());}
+  }
+  async function doExport(profile='standard'){
+    const request=exportRequest;
+    if(!request||exporting)return;
+    if(recording)return notify('Terminá la grabación antes de exportar.','error');
+    const desired=$('#exportFormat').value,quality=Number($('#quality').value),compact=profile==='whatsapp';
+    const cached=compact?request.compact:request.original;
+    if(cached&&(compact||desired==='auto'&&quality===720||cached.width===quality&&cached.format===desired)){
+      $('#exportDialog').close();presentVideo(cached,request,compact);return;
+    }
+    if(!window.MediaRecorder||!canvas.captureStream){
+      $('#exportMessage').textContent='Este navegador no permite crear videos. Probá con Chrome o Edge.';
+      return;
+    }
+    const savedProject=project,oldTime=time,progress=$('#busyOverlay');
+    let result,error,changedProject=false,extension;
+    exporting=true;cancelled=false;
+    $('#exportDialog').close();$('#busyText').textContent='Preparando imágenes y sonido…';$('#exportProgress').value=0;progress.showModal();
+    try{
+      pause();
+      await connectAudio();
+      if(request.record){
+        await flushReelAutosave();
+        const record=request.record.cloudOnly?await downloadReelSnapshot(request.record):request.record;
+        project=projectFromRecord(record);changedProject=true;normalizeProject();
+      }else commitVoiceSettings18();
+      await prepareMedia();
       if(cancelled)return;
-      let blob=new Blob(chunks,{type:recorder.mimeType}),extension=recorder.mimeType.startsWith('video/mp4')?'mp4':'webm';
-      if(compact){
-        $('#busyText').textContent='Reduciendo el MP4 para WhatsApp…';
-        blob=await makeWhatsappVideo(blob);extension='mp4';
-      }else if(desired==='mp4'&&extension!=='mp4'){
-        $('#busyText').textContent='Convirtiendo a MP4 en tu computadora…';
-        blob=await(await helperFetch('/api/convert',{method:'POST',headers:{'Content-Type':blob.type},body:blob})).blob();extension='mp4';
+      if(project.scenes.some(s=>s.giphy&&!giphyRuntime.has(s.id)))throw Error('Conectá GIPHY para cargar el fondo de este proyecto.');
+      await connectAudio();
+      const hasAudio=!!(project.audio.music||project.audio.voice||project.audio.clipAudio||(project.audio.sfx||[]).length);
+      const types=exportMediaTypes(hasAudio),duration=C.totalDuration(project.scenes);
+      const videoBits=compact?Math.max(95000,Math.min(1450000,Math.floor(9600000*8/(duration+1)-96000))):undefined;
+      const width=compact?(videoBits<720000?360:540):quality;
+      const options={width,types:desired==='webm'&&!compact?types.webm:[...types.mp4,...types.webm],hasAudio,compact,videoBits,duration};
+      $('#busyText').textContent='Creando tu video…';
+      let blob=await recordReelVideo(options);
+      if(cancelled)return;
+      if(compact&&blob.type.startsWith('video/mp4')&&blob.size>whatsappVideoLimit){
+        $('#busyText').textContent='Reduciendo el tamaño del video…';$('#exportProgress').value=0;
+        blob=await recordReelVideo({...options,width:360,videoBits:Math.max(75000,Math.floor(videoBits*.55))});
       }
       if(cancelled)return;
-      project.status='exported';
-      await showExportDownload(blob,compact?whatsappVideoName(filename()):filename()+'.'+extension,profile);
-      notify(compact?`MP4 liviano descargado · ${(blob.size/1000000).toFixed(1)} MB.`:`Video ${extension.toUpperCase()} descargado con ${project.scenes.length} escena(s).`);
-    }catch(error){notify(error.message||'No se pudo exportar. Probá con calidad 540 o 720.','error');}
-    finally{stopSound();if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());exporting=false;$('#busyOverlay').hidden=true;document.body.classList.remove('exporting');time=oldTime;draw();syncUndo();}
+      if(((compact||desired==='mp4')&&!blob.type.startsWith('video/mp4'))||(compact&&blob.size>whatsappVideoLimit))
+        blob=await convertExportToMp4(blob,compact,duration);
+      if(cancelled)return;
+      if(compact&&blob.size>whatsappVideoLimit)throw Error('El MP4 supera 12 MB. Acortá el reel y volvé a descargarlo.');
+      extension=blob.type.startsWith('video/mp4')?'mp4':'webm';
+      result={blob,name:compact?whatsappVideoName(filename()):filename()+'.'+extension,
+        width,format:extension,updatedAt:Date.now(),sourceUpdatedAt:Number(project.updatedAt)||0,
+        sourceRevision:request.record?._reelRevision||request.record?.revision||project._reelRevision||''};
+      try{
+        if(!request.record){project.status='exported';await saveRecord();result.sourceRevision=project._reelRevision||'';}
+        await rememberVideoExport(result,compact);
+      }catch{notify('El video está listo. El navegador no pudo conservar una copia.','error');}
+    }catch(cause){error=cause;}
+    finally{
+      stopSound();
+      project=savedProject;time=oldTime;
+      if(changedProject)await setupAudioElements().catch(()=>{});
+      exporting=false;progress.close();draw();syncUndo();
+    }
+    if(cancelled)return;
+    if(error){
+      $('#exportMessage').textContent=error.message||'No se pudo exportar el video.';
+      $('#exportDialog').showModal();
+    }else if(result){
+      presentVideo(result,request,compact);
+      if(!request.sharing)notify(compact?`MP4 liviano descargado · ${(result.blob.size/1000000).toFixed(1)} MB.`:`Video ${extension.toUpperCase()} descargado.`);
+    }
   }
   function updatePrompt(){const phrases={subtle:'The model makes a very subtle natural posture adjustment, with gentle breathing. Keep the camera almost still.',camera:'Very slow smooth camera push-in toward the garment print. The model remains still.',fabric:'A very gentle breeze moves the fabric slightly. The model stays in the same pose.',product:'A subtle elegant camera movement presents the product. Keep its shape, proportions and surface unchanged.'};$('#aiPrompt').value=`${phrases[$('#aiMotion').value]} Preserve the exact garment color, printed artwork, lettering, face, body and background. No new objects, no added text, no redesign, no camera cuts. Short 2-second product advertisement.`;}
   let requestCounter=0;const requests=new Map();
   function requestParent(action,data={}){if(parent===window)return Promise.reject(new Error('Abrí este estudio desde el panel SALMOS para traer el producto. También podés cargar los archivos manualmente.'));return new Promise((resolve,reject)=>{const id='marketing-'+(++requestCounter);requests.set(id,{resolve,reject});parent.postMessage({type:'salmos-marketing-request',id,action,...data},location.origin);setTimeout(()=>{if(requests.has(id)){requests.delete(id);reject(new Error('No llegó la composición. Volvé a Producción, elegí la vista y tocá «Crear reel».'));}},60000);});}
-  window.addEventListener('message',async event=>{if(event.source!==parent||event.origin!==location.origin)return;const data=event.data;if(data?.type==='salmos-marketing-pause'){pause();if(recording)recording.stop();if(exporting)cancelled=true;return;}if(data?.type==='salmos-marketing-response'){const item=requests.get(data.id);if(!item)return;requests.delete(data.id);if(data.error)item.reject(new Error(data.error));else item.resolve(data.payload);}if(data?.type==='salmos-marketing-composition')try{await importPayload(data.payload);}catch(e){notify(e.message,'error');}});
+  window.addEventListener('message',async event=>{if(event.source!==parent||event.origin!==location.origin)return;const data=event.data;if(data?.type==='salmos-marketing-pause'){pause();if(recording)recording.stop();if(exporting)cancelVideoExport();return;}if(data?.type==='salmos-marketing-response'){const item=requests.get(data.id);if(!item)return;requests.delete(data.id);if(data.error)item.reject(new Error(data.error));else item.resolve(data.payload);}if(data?.type==='salmos-marketing-composition')try{await importPayload(data.payload);}catch(e){notify(e.message,'error');}});
   let editingStamp=false,focusPicking=false,textPicking=false,demoCache;
   const isVideoSource=src=>/^data:video\//i.test(src||'');
   async function productFrame(){pause();await prepareMedia();const s=current(),im=s.final?asset(s.final):sceneImage(s);if(!im)throw new Error('Cargá una foto del producto antes de prepararla para IA.');const source=im.frame?im.frame(time):im,iw=im.videoWidth||im.naturalWidth||im.width,ih=im.videoHeight||im.naturalHeight||im.height,k=Math.min(1,2048/Math.max(iw,ih)),out=document.createElement('canvas');out.width=Math.round(iw*k);out.height=Math.round(ih*k);const c=out.getContext('2d');c.drawImage(source,0,0,out.width,out.height);if(s.stamp&&!s.final){const stamp=asset(s.stamp),p=s.placement,w=p.w*out.width,h=w*stamp.height/stamp.width;c.save();c.translate(p.x*out.width+w/2,p.y*out.height+h/2);c.rotate(p.rotation*Math.PI/180);c.drawImage(stamp,-w/2,-h/2,w,h);c.restore();}await new Promise(resolve=>out.toBlob(blob=>{if(blob)download(blob,filename()+'-producto-para-IA.png');resolve();},'image/png'));}
@@ -942,7 +1023,7 @@
     for(const b of $$('[data-template]'))b.onclick=()=>{pause();checkpoint();const l=selectedLayer(),id=b.dataset.template;if(l){l.inheritSceneEffect=false;l.fx=id;l.effect={...T.effects({...l,template:id})};}else{current().template=id;if(['pencil','brush','wipe','before'].includes(id))for(const print of current().components.filter(x=>x.kind==='print')){print.fx=id;print.inheritSceneEffect=true;}current().effect={...T.effects({...current(),template:id})};}syncForm();changed();time=project.scenes.slice(0,active).reduce((n,s)=>n+s.duration,0);play();};
     for(const input of $$('[data-effect]')){input.onfocus=()=>input._before=structuredClone(project);input.oninput=()=>{pause();beginEffectTrial11();const target=effectTarget();effectTrial.touched.add(target.id+':'+input.dataset.effect);target.effect={...T.effects(target),[input.dataset.effect]:checkedValue(input)};changed();};input.onchange=()=>{input._before=null;syncForm();changed();};}$('#rows').removeAttribute('data-scene');$('#rows').onchange=()=>{beginEffectTrial11();effectTarget().rows=Number($('#rows').value);syncForm();changed();};$('#resetEffect').onclick=()=>{cancelEffectTrial();checkpoint();const source=selectedLayer();for(const target of source?scopedLayers(source).map(row=>row.layer):scopeScenes())delete target.effect;syncForm();changed();};$('#previewEffect').textContent='OK';$('#previewEffect').onclick=()=>{pause();syncForm();changed();};
     for(const id of ['palette','ratio','transition','musicCatalog','musicGenre','musicVocals','ttsVoice','ttsPitch','quality','exportFormat','storyFilter','postChannel'])pillSelect(id);compactNumbers();
-    const narrator=$('.narrator-card'),audioPanel=$('[data-panel="audio"]');audioPanel.querySelector('h1').after(narrator);const updater=document.createElement('a');updater.className='button';updater.href='INICIAR_SALMOS.bat?v=28.24';updater.download='INICIAR_SALMOS.bat';updater.textContent='Actualizar conexión local';narrator.querySelector('.button-row').append(updater);const connection=$('#helperUrl').closest('details');if(connection){connection.querySelector('summary').textContent='Si la conexión falla';$('#helperUrl').closest('label').hidden=true;connection.open=false;}$('#ttsStatus').textContent='La conexión de voz se comprueba sola al generar. Si está cerrada o es anterior, usá Actualizar conexión local y abrí el archivo descargado.';$('#connectLocal').textContent='Volver a comprobar conexión';
+    const narrator=$('.narrator-card'),audioPanel=$('[data-panel="audio"]');audioPanel.querySelector('h1').after(narrator);const updater=document.createElement('a');updater.className='button';updater.href=window.SalmosAudioStudio.launcherFile;updater.download='INICIAR_SALMOS.bat';updater.textContent='Descargar iniciador';narrator.querySelector('.button-row').append(updater);const connection=$('#helperUrl').closest('details');if(connection){connection.querySelector('summary').textContent='Si la conexión falla';$('#helperUrl').closest('label').hidden=true;connection.open=false;}$('#ttsStatus').textContent='La conexión de voz se comprueba sola al generar. Si está cerrada o es anterior, usá Actualizar conexión local y abrí el archivo descargado.';$('#connectLocal').textContent='Volver a comprobar conexión';
     for(const card of [...audioPanel.querySelectorAll('.audio-card')])if(card!==narrator&&!card.querySelector('#musicResults')){const heading=card.querySelector('h2'),[d,b]=createFold(heading.textContent,true);heading.remove();b.append(...card.childNodes);card.replaceChildren(d);}
     $('#musicCatalog').dispatchEvent(new Event('change'));$('#musicListen').before(Object.assign(document.createElement('p'),{className:'hint',textContent:'Para escuchar el volumen final usá Escuchar con mi video. La música puede subir hasta 200%. La opción Bajar música reduce suavemente el fondo mientras habla la voz.'}));
     const trial=document.createElement('div');trial.id='musicTrialBar';trial.hidden=true;trial.className='note';trial.innerHTML='<strong id="musicTrialName"></strong><button id="cancelMusicTrial">Terminar prueba y volver a mi música</button>';$('#musicResults').before(trial);$('#cancelMusicTrial').onclick=cancelMusicTrial;$('#playMix').onclick=async()=>{pause();time=0;await play();};$('#stopMix').onclick=pause;$('#saveMusicLibrary').onclick=()=>{if(!project.audio.music||musicTrial)return notify('Elegí una pista antes de guardarla.');libraryTracks=readTracks();if(libraryTracks.some(x=>x.src===project.audio.music))return notify('Ya está guardada.');if(libraryTracks.length>=12)return notify('El listado admite 12 canciones.');try{libraryTracks.push({id:C.uid(),name:project.audio.musicName,src:project.audio.music,genre:$('#musicGenre').value==='all'?'pop':$('#musicGenre').value,vocals:$('#musicVocals').value==='all'?'instrumental':$('#musicVocals').value});writeTracks();notify('Canción guardada en este navegador.');}catch{libraryTracks.pop();notify('No hay espacio. Descargá tu proyecto para conservar el audio.','error');}};
@@ -1086,11 +1167,12 @@
   let activeDock='effects',blankPreview=false,viewZoom=1;
   function openDock(id){if(id!=='add')shelfDraft519=null;
     activeDock=id;
+    document.body.classList.toggle('reel-music-open',id==='music');
     if($('#musicSelectionControls'))$('#musicSelectionControls').hidden=id!=='music'||!project.audio.music;
     document.querySelectorAll('[data-drawer]').forEach(el=>el.hidden=el.dataset.drawer!==id);
     document.querySelectorAll('[data-dock]').forEach(el=>el.classList.toggle('active',el.dataset.dock===id));
     watchReelSongs();
-    if(id==='music')syncReelSongDuration();
+    if(id==='music'){syncReelSongDuration();syncMusicTimeline515();}
   }
   function showMarketingSection(section){
     const home=$('#studioHome'),tabs=[...home.querySelectorAll('[data-home-tab]')];
@@ -1188,12 +1270,10 @@
     const bg=$('[data-drawer="background"]'),oldShelf=$('#backgroundShelf'),salmos=$('#salmosBackgrounds'),add=$('#backgroundFile').closest('label'),clear=$('#removeBackground'),reuse=[...bg.children].find(b=>b.textContent==='Fondo de Producción'),bar=document.createElement('div'),gallery=document.createElement('div');bar.className='background-tabs';gallery.id='backgroundGallery';let mode='motion';const choices=[];
     const render=async type=>{mode=type;gallery.classList.toggle('giphy-gallery',type==='giphy');gallery.replaceChildren();choices.forEach(b=>b.classList.toggle('active',b.dataset.bgMode===type));if(type==='colors'){for(const [id,colors]of Object.entries(C.palettes)){const b=document.createElement('button'),swatch=document.createElement('span'),label=document.createElement('span');b.className='palette-card515';b.dataset.palette515=id;b.setAttribute('aria-pressed',String(id===(current().backgroundPalette||project.palette)&&!current().background));swatch.style.background=`linear-gradient(135deg,${colors[0]},${colors[1]})`;label.textContent=$('#palette').querySelector('[value="'+id+'"]')?.textContent||id;b.append(swatch,label);b.onclick=async()=>{await applyScopedBackground({src:null,palette:id,name:label.textContent});for(const item of gallery.children)item.setAttribute('aria-pressed',String(item===b));};gallery.append(b);}return;}if(type==='giphy'){mountGiphyGallery(gallery);return;}if(type==='salmos'){try{const entries=await requestParent('backgrounds');if(reuse&&current().productionBackground)gallery.append(reuse);for(const item of entries){const b=document.createElement('button'),im=new Image();im.src=item.url;im.alt=item.name;b.title=item.name;b.append(im);b.onclick=async()=>{const targets=sceneVisualTargets();b.disabled=true;try{const data=await requestParent('background',{assetId:item.id});await applyScopedBackground({src:await blobData(data.blob),name:item.name},targets);}catch(e){notify(e.message,'error');}finally{b.disabled=false;}};gallery.append(b);}}catch(e){gallery.textContent='Los fondos guardados se cargan al abrir desde SALMOS.';}return;}if(type==='add'){gallery.append(add);return;}for(const [name,motion,palette] of (type==='masculine'?[['Acero','steel','slate'],['Plano azul','blueprint','navy'],['Brasas','embers','coal'],['Niebla','smoke','slate'],['Relieve bosque','terrain','forest'],['Velocidad','speed','burgundy']]:[['Corazones','hearts','pink'],['Pétalos','petals','pink'],['Destellos dorados','stars','gold'],['Luces suaves','bokeh','blue'],['Ondas','waves','lilac'],['Confeti','confetti','cream']])){const b=document.createElement('button'),c=document.createElement('canvas'),label=document.createElement('span');c.width=130;c.height=150;label.textContent=name;b.append(c,label);b.onclick=()=>{applyScopedBackground({motion,palette,name});};gallery.append(b);const context=c.getContext('2d');const tick=now=>{if(!c.isConnected||!['motion','masculine'].includes(mode))return;if(!c.getClientRects().length){requestAnimationFrame(tick);return;}const colors=C.palettes[palette],g=context.createLinearGradient(0,0,130,150);g.addColorStop(0,colors[0]);g.addColorStop(1,colors[1]);context.fillStyle=g;context.fillRect(0,0,130,150);context.save();context.scale(130/720,150/1280);paintBackdrop(context,{bgMotion:motion},now/1000,720,1280);context.restore();requestAnimationFrame(tick);};requestAnimationFrame(tick);}};
     for(const[id,label]of[['salmos','Fondos SALMOS'],['colors','Colores'],['motion','Suaves'],['masculine','Varoniles'],['giphy','GIPHY'],['add','＋ Agregar']]){const b=document.createElement('button');b.textContent=label;b.dataset.bgMode=id;b.onclick=()=>render(id);choices.push(b);bar.append(b);}clear.textContent='Sin fondo';bar.append(clear);bg.replaceChildren(bar,gallery);$('#oldReelsPanels').append(oldShelf,salmos);oldShelf.hidden=true;salmos.hidden=true;render('motion');
-    const startLink=document.createElement('a');
-    startLink.className='button';startLink.href='INICIAR_SALMOS.bat?v=28.24';startLink.download='INICIAR_SALMOS.bat';
-    startLink.textContent='Descargar iniciador';$('[data-drawer="narration"] .button-row').append(startLink);compactNumbers();
+    compactNumbers();
   }
 
-  let shareAfterExport=false;
+  let exportRequest=null;
   const giphyRuntime=new Map();
   const sceneVisual=scene=>scene.video||scene.base||scene.final;
   const reelCoverCacheId=record=>'reel-cover:'+reelID(record);
@@ -1371,74 +1451,64 @@
     },{root:$('#studioHome'),rootMargin:'120px'});
     for(const button of previews.keys())reelCoverObserver.observe(button);
   }
-  async function openSavedProject(record,sceneIndex=0){
-    pause();
-    await flushReelAutosave();
-    const saved=reelRecord(record.cloudOnly?await restoreCloudReel(record):record);
+  function projectFromRecord(record){
+    const saved=reelRecord(record);
     if(!saved)throw new Error('Este proyecto no tiene escenas para abrir.');
-    reelSaveDirty=false;
-    selectedMusic10=null;auditionTrack=null;musicTrial=null;selectCurrentSceneScope();
-    selectedComponent=null;editingStamp=false;blankPreview=false;history.length=0;future.length=0;
     const defaults=newProject();
-    project=structuredClone({...defaults,...saved,id:String(saved.originalId??saved.id??defaults.id),
+    const loaded=structuredClone({...defaults,...saved,id:String(saved.originalId??saved.id??defaults.id),
       _reelBackupBase:reelBaseRevision(saved),_reelWriter:C.uid(),audio:{...defaults.audio,...saved.audio}});
-    delete project.inCloud;
-    delete project.localConflict;
-    for(const scene of project.scenes){
+    delete loaded.inCloud;
+    delete loaded.localConflict;
+    for(const scene of loaded.scenes){
       scene.template||='clean';
       scene.duration=Number(scene.duration)||5;
     }
+    return loaded;
+  }
+  async function openSavedProject(record,sceneIndex=0){
+    pause();
+    await flushReelAutosave();
+    const loaded=projectFromRecord(record.cloudOnly?await restoreCloudReel(record):record);
+    reelSaveDirty=false;
+    selectedMusic10=null;auditionTrack=null;musicTrial=null;selectCurrentSceneScope();
+    selectedComponent=null;editingStamp=false;blankPreview=false;history.length=0;future.length=0;
+    project=loaded;
     normalizeProject();
     seekSceneStart(C.clamp(sceneIndex,0,project.scenes.length-1));
     await prepareMedia().catch(error=>notify(error.message,'error'));
     syncForm();editorView();syncReelSaveState();
   }
+  function openExportDialog(request={}){
+    if(exporting)return;
+    exportRequest=request;
+    $('#exportTitle').textContent=request.sharing?'Compartir video':'Descargar video';
+    $('#startExport').textContent=request.sharing?'Preparar para compartir':'Descargar video';
+    $('#exportMessage').textContent='';
+    for(const [id,value] of [['quality','720'],['exportFormat','auto']]){
+      $('#'+id).value=value;
+      for(const button of $$('[data-select-id="'+id+'"]'))button.classList.toggle('active',button.dataset.selectValue===value);
+    }
+    const dialog=$('#exportDialog');
+    if(!dialog.open)dialog.showModal();
+  }
   async function projectVideoAction(p,sharing){
     try{
-      const id=p.originalId||p.id,stored=await dbAction('exports','readonly',s=>s.get(id));
-      const isCurrent=entry=>entry?.blob&&entry.updatedAt>=(p.updatedAt||0);
+      if(exporting)return;
+      const stored=await dbAction('exports','readonly',store=>store.get(reelID(p))).catch(()=>null);
+      const revision=p._reelRevision||p.revision;
+      const isCurrent=entry=>{
+        if(!entry?.blob)return false;
+        if(revision&&entry.sourceRevision)return entry.sourceRevision===revision;
+        if(entry.sourceUpdatedAt!=null&&p.updatedAt!=null)return entry.sourceUpdatedAt===Number(p.updatedAt);
+        return !p.cloudOnly&&entry.updatedAt>=(p.updatedAt||0);
+      };
       const original=isCurrent(stored)?stored:null,compact=isCurrent(stored?.whatsapp)?stored.whatsapp:null;
       if(sharing&&(original||compact)){
         const clip=original||compact;
         shareVideoDialog(clip.blob,clip.name,p.title,p.audio?.musicCredit);
         return;
       }
-      if(original||compact){
-        const dialog=document.createElement('dialog');dialog.className='share-video-dialog';
-        const h=document.createElement('h2');h.textContent='Descargar video';
-        const status=document.createElement('p');status.setAttribute('role','status');
-        const full=document.createElement('button');full.textContent=original?'Calidad original':'Exportar calidad original';
-        full.onclick=async()=>{
-          dialog.close();
-          if(original){download(original.blob,original.name);return;}
-          try{await openSavedProject(p);shareAfterExport=false;$('#exportDialog').showModal();}
-          catch(error){notify(error.message,'error');}
-        };
-        const light=document.createElement('button');light.className='primary';light.textContent='MP4 liviano para WhatsApp';
-        light.onclick=async()=>{
-          light.disabled=true;status.textContent='Preparando MP4 liviano…';
-          try{
-            if(compact)download(compact.blob,compact.name);
-            else{
-              const blob=await makeWhatsappVideo(original.blob),name=whatsappVideoName(original.name);
-              if(!dialog.open)return;
-              download(blob,name);
-              await dbAction('exports','readwrite',store=>{
-                const item=store.get(id);
-                item.onsuccess=()=>{
-                  if(item.result?.updatedAt===original.updatedAt)
-                    store.put({...item.result,whatsapp:{blob,name,updatedAt:original.updatedAt}});
-                };
-              }).catch(()=>{});
-            }
-            if(dialog.open)dialog.close();
-          }catch(error){status.textContent=error.message;}finally{light.disabled=false;}
-        };
-        const close=document.createElement('button');close.textContent='Cerrar';close.onclick=()=>dialog.close();
-        dialog.append(h,full,light,close,status);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
-        return;
-      }
-      await openSavedProject(p);shareAfterExport=sharing;$('#exportDialog').showModal();
+      openExportDialog({record:p,sharing,original,compact});
     }catch(error){notify(error.message,'error');}
   }
   function shareVideoDialog(blob,name,titleText=project.title,musicCredit=project.audio.musicCredit){const d=document.createElement('dialog');d.className='share-video-dialog';const title=document.createElement('h2');title.textContent='Compartir video';const file=new File([blob],name,{type:blob.type}),share=document.createElement('button');share.textContent='Compartir en redes';share.onclick=async()=>{try{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file],title:titleText,text:projectShareText13(titleText,musicCredit)});else{notify('Este navegador no permite compartir archivos directamente. Podés usar Descargar video.');return;}d.close();}catch(e){if(e.name==='AbortError')d.close();else notify(e.message,'error');}};const down=document.createElement('button');down.textContent='Descargar video';down.onclick=()=>download(blob,name);const text=document.createElement('button');text.textContent='Copiar texto';text.onclick=()=>copyText(projectShareText13(titleText,musicCredit));const close=document.createElement('button');close.textContent='Cancelar';close.onclick=()=>d.close();d.append(title,share,down,text,close);d.onclose=()=>d.remove();document.body.append(d);d.showModal();}
@@ -2073,7 +2143,7 @@
       }catch(error){notify(error.message,'error');}
     };$('#newProject').onclick=async()=>{try{await flushReelAutosave();}catch(error){notify(error.message,'error');return;}checkpoint();pause();project=newProject();active=0;time=0;syncForm();changed(true);setTab('editor');};
     C.niches.forEach(n=>$('#niche').add(new Option(n.name,n.id)));$('#niche').add(new Option('Mi propio público','custom'));$('#ideaFormat').add(new Option('Varios enfoques','all'));C.formats.forEach(f=>$('#ideaFormat').add(new Option(f.name,f.id)));$('#generateIdeas').onclick=generateIdeas;$('#nextIdeas').onclick=()=>{ideaOffset=(ideaOffset+4)%C.formats.length;$('#ideaFormat').value='all';generateIdeas();};$('#downloadIdeas').onclick=()=>{const rows=[['Público','Enfoque','Producto','Frase','Guion visual','Guion de voz','Texto para publicar']];for(const n of C.niches)for(const f of C.formats){const i=C.idea(n.id,f.id,$('#ideaProduct').value);rows.push([i.niche,i.format,$('#ideaProduct').value,i.headline,i.story,i.narration,i.caption]);}csv(rows,'SALMOS-240-ideas.csv');};
-    $('#record').onclick=toggleRecord;$('#connectLocal').onclick=connectLocal;$('#tts').onclick=()=>generateTts(false);$('#aiMotion').onchange=updatePrompt;$('#copyPrompt').onclick=()=>copyText($('#aiPrompt').value);$('#export').onclick=async()=>{cancelEffectTrial();shareAfterExport=false;await cancelMusicTrial();$('#exportDialog').showModal();};$('#startExport').onclick=()=>doExport();$('#exportWhatsapp').onclick=()=>doExport('whatsapp');$('#cancelExport').onclick=()=>cancelled=true;$('#postDate').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());$('#savePost').onclick=async()=>{try{if(!$('#postDate').value)throw new Error('Elegí una fecha.');await dbAction('posts','readwrite',s=>s.put({id:C.uid(),title:project.title,date:$('#postDate').value,channel:$('#postChannel').value,url:$('#postUrl').value,inquiries:Math.max(0,Number($('#postInquiries').value)||0),notes:$('#postNotes').value}));await loadLog();notify('Publicación anotada.');}catch(e){notify(e.message,'error');}};$('#downloadLog').onclick=async()=>{const all=await loadLog();csv([['Fecha','Proyecto','Canal','Enlace','Consultas','Notas'],...all.map(p=>[p.date,p.title,p.channel,p.url,p.inquiries,p.notes])],'SALMOS-registro-publicaciones.csv');};
+    $('#record').onclick=toggleRecord;$('#connectLocal').onclick=connectLocal;$('#tts').onclick=()=>generateTts(false);$('#aiMotion').onchange=updatePrompt;$('#copyPrompt').onclick=()=>copyText($('#aiPrompt').value);$('#export').onclick=async()=>{cancelEffectTrial();await cancelMusicTrial();openExportDialog();};$('#startExport').onclick=()=>doExport();$('#exportWhatsapp').onclick=()=>doExport('whatsapp');$('#cancelExport').onclick=cancelVideoExport;$('#postDate').value=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Argentina/Buenos_Aires'}).format(new Date());$('#savePost').onclick=async()=>{try{if(!$('#postDate').value)throw new Error('Elegí una fecha.');await dbAction('posts','readwrite',s=>s.put({id:C.uid(),title:project.title,date:$('#postDate').value,channel:$('#postChannel').value,url:$('#postUrl').value,inquiries:Math.max(0,Number($('#postInquiries').value)||0),notes:$('#postNotes').value}));await loadLog();notify('Publicación anotada.');}catch(e){notify(e.message,'error');}};$('#downloadLog').onclick=async()=>{const all=await loadLog();csv([['Fecha','Proyecto','Canal','Enlace','Consultas','Notas'],...all.map(p=>[p.date,p.title,p.channel,p.url,p.inquiries,p.notes])],'SALMOS-registro-publicaciones.csv');};
     $('#importProduction').onclick=async()=>{const origin=project;try{await importPayload(await requestParent('composition'),origin);}catch(e){notify(e.message,'error');}};
     const catalogButton=document.createElement('button');catalogButton.type='button';catalogButton.textContent='Elegir producto terminado de SALMOS';catalogButton.style.cssText='margin:0 0 15px;font-size:12px';catalogButton.onclick=chooseProduct;$('.upload-grid').after(catalogButton);
     document.addEventListener('keydown',event=>{if(!editorActive13||exporting||event.target.closest?.('dialog,input,textarea,select,[contenteditable]'))return;if(['Delete','Backspace'].includes(event.key)&&selectedLayer()){event.preventDefault();$('#deleteComponent').click();return;}if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){event.preventDefault();$('#'+(event.shiftKey?'redo':'undo')).click();}if(event.code==='Space'&&!event.target.closest?.('button,a')){event.preventDefault();$('#play').click();}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&!exporting)pause();if(document.hidden&&exporting)$('#busyText').textContent='Volvé a esta pestaña para mantener la exportación fluida.';});window.addEventListener('beforeunload',e=>{if(recording||exporting){e.preventDefault();e.returnValue='';}recordStream?.getTracks().forEach(t=>t.stop());});
@@ -2963,8 +3033,15 @@
     group.onchange=()=>{const layer=imageScopeSource519();if(!layer?.overlay)return;if(!pendingImage519())checkpoint();layer.untilSceneEnd=group.querySelector('[type=checkbox]').checked;layer.exitFx=group.querySelector('select').value;layer.overlayExitSeconds=C.clamp(Number(group.querySelector('[type=number]').value)||.5,.1,30);if(layer.untilSceneEnd)layer.visibleFor=Math.max(.1,current().duration-(layer.appearAt||0));resetScopeChoice();syncForm();if(!pendingImage519())changed();};
   }
   function placedMusicTiming515(audio,duration,seconds){const rate=C.clamp(audio.musicRate??1,.5,2),start=C.clamp(audio.musicStart||0,0,Math.max(0,duration-.05)),end=audio.musicEnd>start?Math.min(audio.musicEnd,duration):duration,length=Math.max(0,end-start),final=length/rate,active=!!length&&(audio.musicLoop||seconds<final);return {rate,start,end,length,final,active,head:active&&final?(audio.musicLoop?seconds%final:Math.min(seconds,final)):final};}
-  let musicTimeline515,musicWave515,musicWaveKey515='',musicWaveBuffer515=null,musicWaveRequest515=0;
-  function installMusicTimeline515(){const host=$('#musicSelectionControls'),box=document.createElement('div'),out=document.createElement('output'),wave=document.createElement('canvas'),listen=document.createElement('button');box.className='placed-music-timeline515';box.setAttribute('aria-label','Fragmento de música colocado');wave.width=900;wave.height=64;wave.setAttribute('aria-label','Avance de la música junto al reel');listen.type='button';listen.textContent='▶ Escuchar con el reel';listen.onclick=()=>$('#play').click();box.append(out,wave,listen);host.append(box);musicTimeline515=out;musicWave515=wave;}
+  let musicTimeline515,musicWave515,musicPlacedPlay,musicWaveKey515='',musicWaveBuffer515=null,musicWaveRequest515=0;
+  function installMusicTimeline515(){
+    const box=document.createElement('div'),out=document.createElement('output'),wave=document.createElement('canvas'),listen=document.createElement('button');
+    box.className='placed-music-timeline515';box.setAttribute('aria-label','Fragmento de música colocado');
+    wave.width=900;wave.height=64;wave.setAttribute('aria-label','Avance de la música junto al reel');
+    listen.type='button';listen.onclick=()=>$('#play').click();
+    box.append(listen,wave,out);$('#musicSelectionControls').append(box);
+    musicPlacedPlay=listen;musicTimeline515=out;musicWave515=wave;refreshMusicPlayback15();
+  }
   function installPlacedMusicControls(placed,edit){
     const mix=placed.querySelector('.mix-inline'),group=document.createElement('div');
     group.className='placed-fade519';
@@ -3017,7 +3094,7 @@
     };
     group.sync=sync;sync();
   }
-  function syncMusicTimeline515(){$('.placed-fade519')?.sync();if(!musicTimeline515||!project?.audio.music)return;const a=project.audio,duration=Number.isFinite(musicAudio?.duration)?musicAudio.duration:musicWaveBuffer515?.duration||0,d=placedMusicTiming515(a,duration,time);musicTimeline515.textContent=`Recorte ${window.SalmosAudioUI.time(d.start)}–${window.SalmosAudioUI.time(d.end)} · A ${d.rate}× dura ${window.SalmosAudioUI.time(d.final)} · ${window.SalmosAudioUI.time(d.head)} / ${window.SalmosAudioUI.time(d.final)}${a.musicLoop?' · Repetir':''}`;
+  function syncMusicTimeline515(){if(exporting)return;$('.placed-fade519')?.sync();if(!musicTimeline515||!project?.audio.music||activeDock!=='music')return;const a=project.audio,duration=Number.isFinite(musicAudio?.duration)?musicAudio.duration:musicWaveBuffer515?.duration||0,d=placedMusicTiming515(a,duration,time);musicTimeline515.textContent=`Recorte ${window.SalmosAudioUI.time(d.start)}–${window.SalmosAudioUI.time(d.end)} · Duración ${window.SalmosAudioUI.time(d.final)}`;
     if(musicWaveKey515!==a.music){musicWaveKey515=a.music;musicWaveBuffer515=null;const seq=++musicWaveRequest515;fetch(a.music).then(r=>r.blob()).then(b=>window.SalmosAudioUI.decode(b)).then(buffer=>{if(seq===musicWaveRequest515){musicWaveBuffer515=buffer;syncMusicTimeline515();}}).catch(()=>{});}
     const c=musicWave515.getContext('2d'),W=musicWave515.width,H=musicWave515.height;c.clearRect(0,0,W,H);c.fillStyle='#251724';c.fillRect(0,0,W,H);const data=musicWaveBuffer515?.getChannelData(0);if(data&&d.length){const rate=musicWaveBuffer515.sampleRate;for(let x=0;x<W;x++){const from=Math.floor((d.start+x/W*d.length)*rate),to=Math.min(data.length,Math.ceil((d.start+(x+1)/W*d.length)*rate));let peak=0;for(let i=from;i<to;i+=Math.max(1,Math.floor((to-from)/80)))peak=Math.max(peak,Math.abs(data[i]||0));c.fillStyle=x/W<=d.head/d.final?'#f4b2d1':'#87576f';c.fillRect(x,H/2-peak*H*.47,1,Math.max(1,peak*H*.94));}}else{c.fillStyle='#87576f';c.fillRect(0,H/2,W,2);}c.fillStyle='#ffe4aa';c.fillRect(Math.min(W-2,W*d.head/(d.final||1)),0,2,H);
   }
@@ -3346,6 +3423,8 @@
 
   async function init(){
     project=newProject();starterProjectId=project.id;normalizeProject();
+    document.body.append($('#busyOverlay'));
+    $('#busyOverlay').addEventListener('cancel',event=>{event.preventDefault();cancelVideoExport();});
     musicInitiator=window.SalmosAudioStudio.monitorInitiator(helperFetch);
     readSongAudio=window.SalmosAudioStudio.createTrackReader(helperFetch,dbAction,aiHidden20);
     bind();bindExtra();tidyEditor();installProductionLayout();installReelsV14();installReelsV19();installReelsV20();
@@ -3386,11 +3465,16 @@
     $('[data-dock=narration]').addEventListener('click',()=>refreshNarration());
     syncNarrationGate();
     const placed=$('#musicSelectionControls');placed.classList.add('placed-song-controls');placed.setAttribute('aria-label','Canción colocada en el reel');
-    const placedTitle=document.createElement('strong');placedTitle.className='placed-song-heading';placedTitle.textContent='Canción colocada en el reel';placed.prepend(placedTitle);installMusicTimeline515();installPlacedMusicControls(placed,editApplied);
+    installMusicTimeline515();installPlacedMusicControls(placed,editApplied);
     $('#dockDrawers').before(placed);$('#ownMusicTools .own-music-mix')?.remove();
     const rename=document.createElement('button');rename.className='placed-song-rename';icon519(rename,'pen','Cambiar el nombre de la canción');
     const songTitle=$('#musicSelectionName'),nameRow=document.createElement('div');nameRow.className='placed-song-name';
     songTitle.before(nameRow);nameRow.append(songTitle,rename);
+    const placedTitle=document.createElement('strong'),nameBlock=document.createElement('div'),controlsRow=document.createElement('div');
+    placedTitle.className='placed-song-heading';placedTitle.textContent='Canción colocada en el reel';
+    nameBlock.className='placed-song-label';nameBlock.append(placedTitle,nameRow);
+    controlsRow.className='placed-song-row';controlsRow.append(nameBlock,placed.querySelector('.mix-inline'),placed.querySelector('.placed-music-actions'));
+    placed.prepend(controlsRow);
     rename.onclick=()=>{if(placed.querySelector('.placed-song-name-input'))return;const title=$('#musicSelectionName'),field=document.createElement('input');field.className='placed-song-name-input';field.value=project.audio.musicName||title.textContent;field.maxLength=100;title.hidden=true;rename.hidden=true;title.after(field);field.focus();field.select();let done=false;
       const finish=async save=>{if(done)return;done=true;try{if(save&&field.value.trim()&&field.value.trim()!==project.audio.musicName){const name=field.value.trim(),track=orderedAiTracks20().find(t=>t.id===project.audio.musicAssetId);field.disabled=true;if(track)await audioStudioEditor.renameTrack(track,name);checkpoint();project.audio.musicName=name;if(selectedMusic10)selectedMusic10.name=name;title.textContent=name;changed();renderAiTracks19();}}catch(error){notify(error.message,'error');}finally{field.remove();title.hidden=rename.hidden=false;}};
       field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void finish(true);}else if(e.key==='Escape')void finish(false);};field.onblur=()=>void finish(true);
@@ -3399,6 +3483,7 @@
     document.addEventListener('input',event=>{if(event.target.closest('#dockDrawers')&&!event.target.closest('#sceneScopeFooter'))resetScopeChoice();},true);
     document.addEventListener('click',event=>{if(event.target.closest('#dockDrawers button')&&!event.target.closest('#sceneScopeFooter'))resetScopeChoice();},true);
     for(const key of ['musicStart','musicEnd'])$('[data-audio="'+key+'"]')?.closest('label')?.setAttribute('hidden','');
+    $('#musicLoop')?.closest('label')?.setAttribute('hidden','');
     const saveState=document.createElement('span');saveState.id='reelSaveState';saveState.setAttribute('role','status');
     const retry=document.createElement('button');retry.id='reelRetryBackup';retry.type='button';retry.hidden=true;retry.textContent='Reintentar respaldo';retry.onclick=retryReelBackups;
     $('.top-title').append(saveState,retry);
