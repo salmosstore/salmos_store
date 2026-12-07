@@ -1414,32 +1414,26 @@
     const reference=product.verse_reference?`<div class="detail-verse-reference">${escapeHtml(product.verse_reference)}</div>`:'';
     return `<div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text)}</div>${reference}</div>`;
   }
-  async function paintMultipleViews(canvas,product,photos){
-    const sources=await Promise.all(photos.map(async photo=>{
-      const img=new Image();img.src=photo.url;
-      try{await img.decode();}
-      catch{
-        if(!photo.original_url||photo.original_url===photo.url)return null;
-        img.src=photo.original_url;
-        try{await img.decode();}catch{return null;}
-      }
-      return img;
-    }));
-    if(!canvas.isConnected)return;
-    const images=sources.filter(Boolean),info=qs('.detail-info',canvas.closest('.product-detail'));
-    const style=selector=>getComputedStyle(qs(selector,info)||info);
-    const styles={title:style('h2'),verse:style('.detail-verse-text'),reference:style('.detail-verse-reference'),
-      details:style('.detail-description'),price:style('.price')};
-    try{
-      if(!images.length)throw Error('Fotos no disponibles');
-      await window.SalmosProductGalleryCard.draw(canvas,{images,title:product.name||'SALMOS',
-        verse:product.verse_text,reference:product.verse_reference,
-        details:[product.fit?'Corte '+product.fit:'',product.short_description].filter(Boolean).join(' · '),
-        price:storefrontPriceLabel(product),styles});
-    }catch(error){
-      const ctx=canvas.getContext('2d');ctx.fillStyle=styles.details.color;ctx.font='32px system-ui';ctx.textAlign='center';
-      ctx.fillText(error.message||'Fotos no disponibles',canvas.width/2,canvas.height/2,canvas.width-60);
-    }
+  function productMultipleMarkup(product,photos){
+    const details=window.SalmosProductGalleryCard.details(product);
+    const verse=String(product.verse_text||'').trim(),reference=String(product.verse_reference||'').trim();
+    return `<h3 class="product-multiple-title">${escapeHtml(product.name||'SALMOS')}</h3>
+      <div class="product-multiple-photos" data-view-count="${photos.length}">
+        ${photos.map(photo=>`<img class="detail-main-image product-multiple-photo" src="${escapeHtml(photo.url)}"
+          alt="${escapeHtml(photo.alt_text||product.name||'Producto')}" loading="lazy" decoding="async"
+          data-original-photo="${escapeHtml(photo.original_url||'')}">`).join('')}
+      </div>
+      <div class="product-multiple-caption">
+        ${verse?`<p class="product-multiple-verse">${escapeHtml(verse)}</p>`:''}
+        ${reference?`<p class="product-multiple-reference">${escapeHtml(reference)}</p>`:''}
+        ${details?`<p class="product-multiple-details">${escapeHtml(details)}</p>`:''}
+        <strong class="product-multiple-price">${escapeHtml(storefrontPriceLabel(product))}</strong>
+      </div>`;
+  }
+  let detailMediaResize;
+  function sizeDetailMedia(strip,index){
+    const slide=strip.children[index];
+    if(slide?.offsetHeight)strip.style.height=slide.offsetHeight+'px';
   }
 
   function quickCartButton(product) {
@@ -1451,6 +1445,7 @@
   function renderProductModal() {
     const p = state.selectedProduct;
     if (!p) return;
+    detailMediaResize?.disconnect();
     const scope=productDetailScope(),group=state.selectedProductPhotoGroup;
     const media = p.images?.length ? productPhotoMedia(p,scope,group) : [{ url: '', alt_text: p.name, media_type:'image' }];
     const photos=media.filter(item=>item.url&&detailMediaType(item)==='image');
@@ -1481,8 +1476,8 @@
       <div class="product-detail product-detail-v4">
         <div class="detail-gallery detail-gallery-scroll" ${productBackgroundAttrs(p,scope,group)}>
           <div class="detail-media-strip" id="detailMediaStrip">${media.map((item,i)=>{
-            if(item.multiple)return `<div class="detail-media-slide product-multiple-slide" data-slide="${i}">
-              <canvas width="960" height="1200" role="img" aria-label="Vista múltiple de ${escapeHtml(p.name)}"></canvas></div>`;
+            if(item.multiple)return `<div class="detail-media-slide product-multiple-slide" data-slide="${i}" role="group" aria-label="Vista múltiple">
+              ${productMultipleMarkup(p,photos)}</div>`;
             if(item.sizeGuide)return `<div class="detail-media-slide size-guide-slide" data-slide="${i}">${sizeGuideMarkup(item.sizeGuide)}<button type="button" class="btn btn-ghost" data-detail-size-guide>Ampliar guía</button></div>`;
             return `<div class="detail-media-slide" data-slide="${i}">${renderDetailMedia(item,p.name)}</div>`;
           }).join('')}</div>
@@ -1512,11 +1507,31 @@
           </div>`;
     qs('.product-modal-content',modal).scrollTop=previousScroll;
     const strip=qs('#detailMediaStrip');
-    const collage=qs('.product-multiple-slide canvas',strip);
-    if(collage)void paintMultipleViews(collage,p,photos);
-    if(strip && media.length>1){
-      requestAnimationFrame(()=>{strip.scrollLeft=Math.min(media.length-1,state.detailMediaIndex||0)*strip.clientWidth;});
-      strip.addEventListener('scroll',()=>{const i=Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth));state.detailMediaIndex=i;qsa('[data-detail-media-index]',modal).forEach((d,n)=>d.classList.toggle('active',n===i));},{passive:true});
+    for(const image of qsa('.product-multiple-photo[data-original-photo]',strip)){
+      const fallback=image.dataset.originalPhoto;
+      if(fallback&&fallback!==image.getAttribute('src')){
+        const loadOriginal=()=>{image.src=fallback;};
+        if(image.complete&&!image.naturalWidth)loadOriginal();
+        else image.addEventListener('error',loadOriginal,{once:true});
+      }
+    }
+    if(strip&&media.length>1){
+      const first=Math.min(media.length-1,state.detailMediaIndex||0);
+      const activeIndex=()=>Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth));
+      requestAnimationFrame(()=>{
+        if(!strip.isConnected)return;
+        strip.scrollTo({left:first*strip.clientWidth,behavior:'instant'});
+        sizeDetailMedia(strip,first);
+      });
+      if(typeof ResizeObserver==='function'){
+        detailMediaResize=new ResizeObserver(()=>sizeDetailMedia(strip,activeIndex()));
+        for(const slide of strip.children)detailMediaResize.observe(slide);
+      }
+      strip.addEventListener('scroll',()=>{
+        const index=activeIndex();state.detailMediaIndex=index;
+        sizeDetailMedia(strip,index);
+        qsa('[data-detail-media-index]',modal).forEach((dot,n)=>dot.classList.toggle('active',n===index));
+      },{passive:true});
     }
   }
 
@@ -1786,7 +1801,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function closeCart() { qs('#cartDrawer').classList.remove('open'); qs('#drawerBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); }
 
   function openModal(sel) { qs(sel).classList.add('open'); qs('#modalBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
-  function closeModal(sel) { qs(sel).classList.remove('open'); if(sel==='#customOrderModal') releaseCustomFilePreviews(); if(sel==='#productModal'){closeProductChoice();state.selectedProduct=null;state.selectedColor=null;state.selectedVariantId=null;clearProductPath();} if (!qsa('.modal.open').length) { qs('#modalBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); } }
+  function closeModal(sel) { qs(sel).classList.remove('open'); if(sel==='#customOrderModal') releaseCustomFilePreviews(); if(sel==='#productModal'){detailMediaResize?.disconnect();closeProductChoice();state.selectedProduct=null;state.selectedColor=null;state.selectedVariantId=null;clearProductPath();} if (!qsa('.modal.open').length) { qs('#modalBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); } }
 
   function startCheckout() {
     if (!state.cart.length) return;

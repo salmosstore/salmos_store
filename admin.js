@@ -2680,14 +2680,20 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function snapshotActiveMockupView(){
     const id=Number(qs('#mockupBaseSelect')?.value);if(!id)return null;
     const view=rememberMockupView(id),canvas=qs('#productionMockupCanvas');if(view.locked||view.removed)return view;view.backgroundId=Number(qs('#mockupBackgroundSelect')?.value)||0;
-    view.layers=mockupLayers().map(layer=>{layer.item.layerId??=crypto.randomUUID();if(layer.item.kind!=='text'){const size=mockupUsageDimensions(layer,canvas);layer.item.widthCm=size.width;layer.item.heightCm=size.height;layer.item.unitPrintCostCents=productionUsageCost(layer.item,layer.asset,size.width,size.height);}layer.item.designAppearance={preview_color:layer.asset?.preview_color||'',preview_color_opacity:Number(layer.asset?.preview_color_opacity??100),preview_brightness:Number(layer.asset?.preview_brightness??100),preview_saturation:Number(layer.asset?.preview_saturation??100)};layer.item.designColor=layer.asset?.preview_color||'';mockupPlacement(layer,canvas);return structuredClone(layer.item)});
+    const previousLayers=view.layers||[];
+    view.layers=mockupLayers().map(layer=>{layer.item.layerId??=crypto.randomUUID();if(layer.item.kind!=='text'){layer.item.designName=layer.asset.name||layer.asset.file_name||'';const size=mockupUsageDimensions(layer,canvas);layer.item.widthCm=size.width;layer.item.heightCm=size.height;layer.item.unitPrintCostCents=productionUsageCost(layer.item,layer.asset,size.width,size.height);}layer.item.designAppearance={preview_color:layer.asset?.preview_color||'',preview_color_opacity:Number(layer.asset?.preview_color_opacity??100),preview_brightness:Number(layer.asset?.preview_brightness??100),preview_saturation:Number(layer.asset?.preview_saturation??100)};layer.item.designColor=layer.asset?.preview_color||'';mockupPlacement(layer,canvas);return structuredClone(layer.item)});
+    previousLayers.forEach((item,index)=>{
+      if(item.kind==='text'||!item.designAssetId||state.designAssets.some(asset=>Number(asset.id)===Number(item.designAssetId)))return;
+      if(!state.mockupVisibleLayerIds||state.mockupVisibleLayerIds.has(item.layerId))view.layers.splice(index,0,item);
+    });
     if(view.layers.length&&!view.removed)view.included=true;
     return view;
   }
   function restoreMockupViewLayers(view){
     state.mockupVisibleLayerIds=new Set();if(view?.removed)return;if(!Array.isArray(view?.layers)){if(view)view.layers=[];return;}
     const ids=new Set();for(const saved of view.layers){
-      const layer=structuredClone(saved);layer.layerId??=crypto.randomUUID();ids.add(layer.layerId);
+      saved.layerId??=crypto.randomUUID();
+      const layer=structuredClone(saved);ids.add(layer.layerId);
       const list=layer.kind==='text'?(state.productionTextLayers??=[]):state.productionDesignsSelected;const index=list.findIndex(x=>x.layerId===layer.layerId);
       if(index<0)list.push(layer);
       else{const prior=list[index];list[index]={...prior,...layer,keepPlacement:layer.keepPlacement??prior.keepPlacement??false,keepDesign:layer.keepDesign??prior.keepDesign??false,mockupPlacements:{...prior.mockupPlacements,...layer.mockupPlacements}};}
@@ -2833,7 +2839,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const reconciled=reconcileProductionViewMedia(structuredClone(product.mount?.project||null),product.images||[]),project=reconciled.project,recipe=product.recipe||{},sourceRows=product.mount?.sources||[];state.mockupHistory=[];state.productionPrintRateDirty=true;qs('#productionPrintType').value=project?.printPricing?.type||recipe.designs?.[0]?.print_material_type||'dtf_textile';qs('#productionPrintRate').value=String(project?.printPricing?.pricePesos?? (qs('#productionPrintType').value==='dtf_uv'?12000:10000));syncProductionPrintRate();
     state.productionMaterialsSelected=pending?.materials?structuredClone(pending.materials):(recipe.materials||[]).map(m=>({materialId:Number(m.material_id),quantity:Number(m.quantity)||1}));
     if(recipe.base_material_name&&!state.productionMaterialsSelected.length){const found=state.materials.find(m=>m.material_type===recipe.base_material_type&&m.name===recipe.base_material_name);if(found)state.productionMaterialsSelected.push({materialId:Number(found.id),quantity:1});}
-    state.productionDesignsSelected=project?.layers?.length?structuredClone(project.layers):(recipe.designs||[]).map(d=>({layerId:crypto.randomUUID(),designAssetId:Number(d.design_asset_id),quantity:Number(d.quantity)||1,widthCm:Number(d.width_cm)||0,heightCm:Number(d.height_cm)||0,measureOptionId:d.measure_option_id||'',measureLabel:d.measure_label||'',printSide:d.print_side||'front',printMaterialType:d.print_material_type,unitPrintCostCents:d.unit_print_cost_cents??null}));
+    state.productionDesignsSelected=project?.layers?.length?structuredClone(project.layers):(recipe.designs||[]).map(d=>({layerId:crypto.randomUUID(),designAssetId:Number(d.design_asset_id),quantity:Number(d.quantity)||1,widthCm:Number(d.width_cm)||0,heightCm:Number(d.height_cm)||0,measureOptionId:d.measure_option_id||'',measureLabel:d.measure_label||'',designName:d.name||'',printSide:d.print_side||'front',printMaterialType:d.print_material_type,unitPrintCostCents:d.unit_print_cost_cents??null}));
     state.productionVirtualMaterial=structuredClone(project?.virtualMaterial||null);
     state.productionTextLayers=structuredClone(project?.textLayers||[]);state.mockupVisibleLayerIds=new Set();state.productionRemovedMediaIds=reconciled.removed||[];
     state.productionMountViews=structuredClone(project?.views||{});
@@ -5116,6 +5122,9 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       return productionSelectedDesignRow(x,i,d,option,unitCost);
     }).join('')}`:'<p class="muted">Elegí estampas en la galería de arriba. Podés repetir el mismo diseño.</p>';
     host.insertAdjacentHTML('afterbegin',mockupReferenceRow());host.insertAdjacentHTML('beforeend',(state.productionTextLayers||[]).filter(item=>visibleLayers.has(item.layerId)).map(item=>`<div class="production-text-selected-row"><button type="button" class="btn btn-ghost" data-select-mockup-layer="text-${item.layerId}" style="font-family:${escapeHtml(window.SalmosText.font(item).family)}">${escapeHtml(window.SalmosText.content(item)||'Texto')}</button><button type="button" class="icon-btn" data-remove-production-text="${item.layerId}" aria-label="Quitar texto"><i class="fa-solid fa-trash-can"></i></button></div>`).join(''));
+    if(missingProductionArtwork().length){
+      host.insertAdjacentHTML('afterbegin','<button type="button" class="btn btn-ghost" data-relink-production-design><i class="fa-solid fa-link" aria-hidden="true"></i> Volver a vincular estampas</button>');
+    }
     host.scrollTop=scroll;renderMockupLayerControls();syncProductionPublicationDefaults();calcProductionBuilderCost();refreshMockupPreview().catch(err=>toast(err.message,'error'));
   }
   function productionHasModelPrints(){return Object.entries(state.productionMountViews||{}).some(([key,view])=>!view.removed&&mockupBaseAsset(view.baseId)?.gender!=='Producto'&&mockupBaseAsset(view.baseId)&&((key===mockupViewKey()?mockupLayers().map(layer=>layer.item):view.layers||[]).some(item=>item.kind!=='text')));}
@@ -5355,7 +5364,124 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       dialog.showModal();
     });
   }
+  function productionArtworkLinks(){
+    const uses=new Map();
+    const record=(layer,key)=>{
+      if(layer.kind==='text')return;
+      const id=Number(layer.designAssetId);
+      if(!Number.isSafeInteger(id)||id<=0)return;
+      if(!uses.has(id))uses.set(id,{id,name:'',layers:new Set(),viewKeys:new Set()});
+      const usage=uses.get(id);
+      usage.layers.add(layer);
+      usage.name||=layer.designName||'';
+      if(key)usage.viewKeys.add(key);
+    };
+    for(const [key,view] of Object.entries(state.productionMountViews||{})){
+      if(!view.removed)for(const item of view.layers||[])record(item,key);
+    }
+    for(const item of state.productionDesignsSelected||[])record(item,null);
+    return [...uses.values()];
+  }
+
+  function missingProductionArtwork(){
+    const available=new Set(state.designAssets.filter(asset=>asset.kind==='individual').map(asset=>Number(asset.id)));
+    return productionArtworkLinks().filter(usage=>!available.has(usage.id));
+  }
+
+  function chooseArtworkReplacements(missing){
+    const dialog=ensureAdminDialog('productionArtworkLinksDialog','Volver a vincular estampas');
+    const body=qs('.dialog-body',dialog);
+    body.innerHTML=`
+      <p>Elegí en la galería la estampa que corresponde a cada referencia. Se aplicará en las vistas donde estaba colocada.</p>
+      ${missing.length>1?'<label class="field">Estampa por vincular<select class="select" data-artwork-missing></select></label>':''}
+      <div class="production-artwork-context" data-artwork-context></div>
+      <label class="field">Buscar estampa<input class="input" type="search" placeholder="Buscar en la galería" data-artwork-search></label>
+      <div class="production-artwork-options" role="group" aria-label="Estampas disponibles" data-artwork-options></div>
+      <output data-artwork-choice aria-live="polite"></output>
+      <div class="admin-actions">
+        <button type="button" class="btn btn-ghost" data-artwork-cancel>Cancelar</button>
+        <button type="button" class="btn btn-primary" data-artwork-apply disabled>Vincular estampas</button>
+      </div>`;
+    const select=qs('[data-artwork-missing]',body),search=qs('[data-artwork-search]',body),
+      gallery=qs('[data-artwork-options]',body),context=qs('[data-artwork-context]',body),
+      readout=qs('[data-artwork-choice]',body),apply=qs('[data-artwork-apply]',body);
+    const assets=state.designAssets.filter(asset=>asset.kind==='individual'&&!Number(asset.hidden));
+    const choices=new Map();
+    const usage=()=>missing.find(item=>item.id===Number(select?.value))||missing[0];
+    if(select)for(const row of missing)select.add(new Option(row.name||'Estampa #'+row.id,row.id));
+    function paintContext(){
+      const item=usage();
+      const views=state.productionMountViews||{};
+      const photos=state.mediaItems.filter(photo=>[...item.viewKeys].some(key=>
+        photo.viewKey===key||Number(photo.id)>0&&Number(views[key]?.outputMediaId)===Number(photo.id)));
+      context.innerHTML=`<strong>${escapeHtml(item.name||'Estampa #'+item.id)}</strong>
+        ${photos.length?`<div class="production-artwork-reference">${photos.map(photo=>
+          `<img src="${escapeHtml(photo.url)}" alt="${escapeHtml(photo.name||'Vista guardada')}">`).join('')}</div>`:''}`;
+    }
+    function paintOptions(){
+      const item=usage(),choice=choices.get(item.id);
+      const matches=assets.filter(asset=>productionDesignMatchesSearch(asset,search.value));
+      gallery.innerHTML=matches.map(asset=>`<button type="button" data-artwork-asset="${Number(asset.id)}"
+        aria-pressed="${Number(choice?.id)===Number(asset.id)}">
+        <img crossorigin="use-credentials" src="${escapeHtml(designThumbnailUrl(asset))}" alt="" loading="lazy" decoding="async">
+        <span>${escapeHtml(asset.name||asset.file_name||'Estampa')}</span>
+      </button>`).join('')||'<p class="muted">No hay estampas con esa búsqueda.</p>';
+      syncChoice();
+    }
+    function syncChoice(){
+      const selected=choices.get(usage().id);
+      readout.textContent=selected?`Elegida: ${selected.name||selected.file_name} · ${choices.size} de ${missing.length} referencias`:`${choices.size} de ${missing.length} referencias elegidas`;
+      apply.disabled=choices.size!==missing.length;
+    }
+    gallery.onclick=event=>{
+      const button=event.target.closest('[data-artwork-asset]');
+      if(!button)return;
+      const asset=assets.find(item=>Number(item.id)===Number(button.dataset.artworkAsset));
+      if(!asset)return;
+      choices.set(usage().id,asset);
+      for(const option of gallery.querySelectorAll('button'))option.setAttribute('aria-pressed',String(option===button));
+      syncChoice();
+    };
+    search.oninput=paintOptions;
+    if(select)select.onchange=()=>{search.value='';paintContext();paintOptions();};
+    qs('[data-artwork-cancel]',body).onclick=()=>dialog.close();
+    paintContext();paintOptions();
+    return new Promise(resolve=>{
+      let confirmed=false;
+      apply.onclick=()=>{confirmed=true;dialog.close();};
+      dialog.addEventListener('close',()=>resolve(confirmed?choices:null),{once:true});
+      dialog.showModal();
+      search.focus({preventScroll:true});
+    });
+  }
+
+  async function repairProductionArtwork({refresh=false}={}){
+    if(!productionArtworkLinks().length)return true;
+    if(refresh||missingProductionArtwork().length)await refreshDesignAssetsForDelete();
+    const missing=missingProductionArtwork();
+    if(!missing.length)return true;
+    const replacement=await chooseArtworkReplacements(missing);
+    if(!replacement)return false;
+    checkpointMockup();
+    for(const {id,layers} of missing){
+      const asset=replacement.get(id),measures=productionMeasureOptions(asset);
+      for(const layer of layers){
+        const size=layer.registeredMeasure25||layer;
+        const equivalent=measures.filter(option=>
+          Math.abs(Number(option.widthCm)-Number(size.widthCm))<.02&&Math.abs(Number(option.heightCm)-Number(size.heightCm))<.02);
+        const measure=equivalent.find(option=>designMeasureMatchesId(option,layer.measureOptionId))||(equivalent.length===1?equivalent[0]:null);
+        layer.designAssetId=Number(asset.id);
+        layer.designName=asset.name||asset.file_name||'';
+        if(layer.measureOptionId!=='custom')layer.measureOptionId=measure?.id||'';
+      }
+    }
+    renderProductionDesignGallery();renderProductionSelectedDesigns();
+    await persistProductionDraft(false);
+    return true;
+  }
+
   async function finalizeProduction(){
+    if(!await repairProductionArtwork({refresh:true}))return;
     normalizeProductionInventory();
     syncProductionPublicationDefaults();
     window.SalmosBook.refreshSummary();
@@ -7638,7 +7764,15 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
     designLibraryHost().innerHTML=`<div class="design-library-content">${designLibraryToolbarHtml()}${designGroup('SALMOS',salmos,'salmos')}${designGroup('Clientes',clients,'clients')}${designSection('Planchas mixtas',mixed,'mixed')}</div>`;state.selectedDesignAssets=new Set([...(state.selectedDesignAssets||[])].filter(id=>state.designAssets.some(a=>Number(a.id)===id)));dockDesignGalleryToolbar();updateDesignSelectionUI();observeDesignThumbnails();for(const [id,value] of left){const grid=document.getElementById(id);if(grid)grid.scrollLeft=value;}if(scrollRoot)scrollRoot.scrollTop=top;
   }
   function designDeleteBlockReason(id){const asset=state.designAssets.find(a=>Number(a.id)===Number(id));if(!asset)return'';if(asset.kind==='individual'){const sheets=state.designAssets.filter(a=>a.kind==='sheet'&&[...(a.components||[]),...(a.composition_draft?.components||[]),...(a.composition_draft?.pendingMark?[{designAssetId:a.composition_draft.pendingMark.assetId}]:[])].some(c=>Number(c.designAssetId)===Number(id)));return sheets.length?`No se puede eliminar “${asset.name||asset.file_name}”: forma parte de ${sheets.map(a=>a.name||a.file_name).join(', ')}. Abrí esa plancha y quitá la referencia primero.`:'';}const owners=state.designAssets.filter(a=>a.kind==='individual'&&parseDesignMeasureOptions(a).some(o=>(o.sources||[]).some(source=>Number(source.sheetAssetId)===Number(id))));return owners.length?`No se puede eliminar la plancha “${asset.name||asset.file_name}”: es origen de medidas en ${owners.map(a=>a.name||a.file_name).join(', ')}. Quitá o actualizá esas referencias primero.`:'';}
-  async function refreshDesignAssetsForDelete(){const readRevision=sheetBackgroundRevision,data=await api('/api/admin/design-assets');setDesignAssetList(data.items,readRevision);return state.designAssets;}
+  async function refreshDesignAssetsForDelete(){
+    const readRevision=sheetBackgroundRevision,data=await api('/api/admin/design-assets',{cache:'no-store'});
+    setDesignAssetList(data.items,readRevision);
+    for(const asset of state.designAssets){
+      const draft=state.designAppearanceDrafts?.['asset-'+asset.id];
+      if(draft?.current)Object.assign(asset,draft.current);
+    }
+    return state.designAssets;
+  }
   function designTags(value){const values=Array.isArray(value)?value:String(value||'').split(',');return [...new Set(values.map(x=>String(x).trim().toLocaleLowerCase('es-AR')).filter(Boolean))]}
   function designPickerSelections(root){return designTags(qsa('[data-design-tag-choice]:checked',root||document).map(el=>el.value))}
   function designTagPickerHtml(key,selected=[]){
@@ -8605,6 +8739,8 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const addDes=e.target.closest('[data-add-production-design]');if(addDes){await addProductionDesignDefault(Number(addDes.dataset.addProductionDesign));return}
       const rmDes=e.target.closest('[data-remove-production-design]');if(rmDes){removeProductionDesign(Number(rmDes.dataset.removeProductionDesign));return}
       if(e.target.closest('[data-use-production-measure-suggestion]')){updateProductionMeasureSuggestion(true);return;}const desStep=e.target.closest('[data-prod-design-step]');if(desStep){const i=Number(desStep.dataset.index),x=state.productionDesignsSelected[i];if(x){x.quantity=Math.max(1,(Number(x.quantity)||1)+Number(desStep.dataset.prodDesignStep||0));renderProductionSelectedDesigns();}return}
+      const relink=e.target.closest('[data-relink-production-design]');
+      if(relink){try{await repairProductionArtwork();}catch(error){toast(error.message,'error');}return;}
       if(e.target.id==='saveProductionBtn'){
         try{e.target.disabled=true;await finalizeProduction();}
         catch(error){const kept=await persistProductionDraft(false);toast('No se completó el guardado. '+(kept?'El borrador quedó conservado. ':'La edición sigue abierta. ')+error.message,'error');}
@@ -9051,35 +9187,134 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function productDownloadPhotos(product){return (product.images||[]).filter(photo=>photo.media_type!=='video'&&!/\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(photo.r2_key||photo.url||'')).map(photo=>({...photo}));}
   function productPhotoDownloadFields(photos,bulk=false,maxViews=photos.length){
     const views=Array.from({length:Math.max(1,maxViews)},(_,index)=>`<option value="${index}">Foto ${index+1}${bulk?' de cada producto':photos[index]?.alt_text?' · '+escapeHtml(photos[index].alt_text):''}</option>`).join('');
-    return `<label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label><label class="field" data-download-background-field>Fondo<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label><label class="field">Calidad<select class="select" data-download-photo-quality><option value="max">Máxima calidad</option><option value="small">Menos de 5 MB por imagen · catálogo de WhatsApp</option></select></label><p class="product-photo-download-errors" data-download-status role="status" aria-live="polite"></p><div class="admin-actions"><button type="button" class="btn btn-primary" data-download-photo-start>Descargar${bulk?' ZIP':''}</button><button type="button" class="btn btn-ghost" data-download-photo-share><i class="fa-solid fa-share-nodes"></i> Compartir</button><button type="button" class="btn btn-ghost" data-download-photo-retry hidden>Reintentar pendientes</button><button type="button" class="btn btn-ghost" data-download-photo-cancel hidden>Cancelar</button></div>`;
+    return `<label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label><label class="field" data-download-background-field>Fondo<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label><fieldset class="product-view-picker" data-multiple-picker hidden>
+        <legend>Fotos para la vista múltiple</legend>
+        ${bulk?'<label class="field">Producto<select class="select" data-multiple-product></select></label>':''}
+        <div class="product-view-picker-head">
+          <output data-multiple-count aria-live="polite"></output>
+          <button type="button" class="btn btn-ghost" data-multiple-toggle>Marcar todas</button>
+        </div>
+        <div class="product-view-picker-grid" data-multiple-photos></div>
+      </fieldset>
+      <label class="field">Calidad<select class="select" data-download-photo-quality><option value="max">Máxima calidad</option><option value="small">Menos de 5 MB por imagen · catálogo de WhatsApp</option></select></label><p class="product-photo-download-errors" data-download-status role="status" aria-live="polite"></p><div class="admin-actions"><button type="button" class="btn btn-primary" data-download-photo-start>Descargar${bulk?' ZIP':''}</button><button type="button" class="btn btn-ghost" data-download-photo-share><i class="fa-solid fa-share-nodes"></i> Compartir</button><button type="button" class="btn btn-ghost" data-download-photo-retry hidden>Reintentar pendientes</button><button type="button" class="btn btn-ghost" data-download-photo-cancel hidden>Cancelar</button></div>`;
   }
   function productPhotoBackgroundOptions(){return `<option value="original">Original</option><option value="transparent">Transparente</option><option value="white">Blanco</option><option value="black">Negro</option><option value="color">Elegir color</option>${state.mockupAssets.filter(asset=>asset.asset_type==='background'&&!Number(asset.duplicate_of)).map(asset=>`<option value="asset:${asset.id}">${escapeHtml(asset.name||'Fondo cargado')}</option>`).join('')}`;}
   function assertPhotoDownloadActive(run){if(run.cancelled){const error=new Error('Descarga cancelada.');error.name='AbortError';throw error;}}
   async function prepareProductPhotoFiles(product,options,onProgress=()=>{},run={cancelled:false}){
     const photos=productDownloadPhotos(product),batch=productPhotoDownloadBatch(product);if(!photos.length)throw new Error('No tiene fotos para descargar.');assertPhotoDownloadActive(run);
     if(options.choice==='multiple'){
-      onProgress('Preparando vista múltiple…');const card=await renderProductGalleryCard({product,photos}),blob=await prepareDownloadQuality(card.blob,options.quality);assertPhotoDownloadActive(run);
-      return {files:[{name:`${batch.folder}/${batch.stem}-multiple.${downloadImageExtension(blob)}`,blob}],filename:card.name};
+      const selected=window.SalmosProductGalleryCard.selectedPhotos(photos,options.views?.get(Number(product.id)));
+      if(!selected.length)throw new Error('Elegí al menos una vista de este producto.');
+      onProgress('Preparando vista múltiple…');
+      const card=await renderProductGalleryCard({product,photos:selected});
+      const blob=await prepareDownloadQuality(card.blob,options.quality);
+      assertPhotoDownloadActive(run);
+      const leaf=`${batch.stem}-multiple.${downloadImageExtension(blob)}`;
+      return {files:[{name:`${batch.folder}/${leaf}`,blob}],filename:`SALMOS-${leaf}`};
     }
     const index=Number(options.choice),selected=options.choice==='all'?photos:Number.isInteger(index)&&index>=0&&index<photos.length?[photos[index]]:[];
     if(!selected.length)throw new Error(`No tiene la foto ${index+1}.`);
     const files=[];for(const photo of selected){assertPhotoDownloadActive(run);onProgress(`Preparando foto ${files.length+1} de ${selected.length}…`);const blob=await prepareDownloadQuality(await productPhotoBlob(product,photo,options.background,options.color),options.quality);assertPhotoDownloadActive(run);files.push({name:`${batch.folder}/${batch.stem}-${String(photos.indexOf(photo)+1).padStart(2,'0')}.${downloadImageExtension(blob)}`,blob});}
     return {files,filename:options.choice==='all'?batch.filename:`${batch.stem}-${String(index+1).padStart(2,'0')}.${downloadImageExtension(files[0].blob)}`};
   }
-  function showProductPhotoDownload({product=null,products=[],selection=false,sequence=state.productDownloadSequence}){
+  function showProductPhotoDownload({product=null,products=[],selection=false,sequence=state.productDownloadSequence,initialChoice='all'}){
     const bulk=!product,photos=product?productDownloadPhotos(product):[],maxViews=bulk?Math.max(1,...products.map(item=>(item.images||state.stockItems.find(row=>Number(row.product_id)===Number(item.id))?.images||[]).length)):photos.length;
-    const dialog=ensureAdminDialog('productPhotoDownloadDialog',bulk?(selection?'Descargar productos seleccionados':'Descargar todos los productos'):'Descargar vistas');dialog.classList.add('tiny-dialog');
+    const dialog=ensureAdminDialog('productPhotoDownloadDialog',bulk?(selection?'Descargar productos seleccionados':'Descargar todos los productos'):'Descargar vistas');
     qs('.dialog-body',dialog).innerHTML=`<strong class="download-product-name">${escapeHtml(bulk?`${products.length} productos · todos los archivos en una carpeta`:product.name)}</strong>${productPhotoDownloadFields(photos,bulk,maxViews)}`;
     const choice=qs('[data-download-photo-choice]',dialog),background=qs('[data-download-photo-background]',dialog),color=qs('[data-download-photo-color]',dialog),quality=qs('[data-download-photo-quality]',dialog),status=qs('[data-download-status]',dialog),start=qs('[data-download-photo-start]',dialog),retry=qs('[data-download-photo-retry]',dialog),cancel=qs('[data-download-photo-cancel]',dialog);let run=null,pending=[],preparedShare=null;const share=qs('[data-download-photo-share]',dialog);
-    const sync=()=>{const multiple=choice.value==='multiple';qs('[data-download-background-field]',dialog).hidden=multiple;qs('[data-download-color-field]',dialog).classList.toggle('hidden',multiple||background.value!=='color');pending=[];preparedShare=null;share.textContent='Compartir';retry.hidden=true;};choice.onchange=sync;background.onchange=sync;quality.onchange=sync;color.onchange=sync;
+    const picker=qs('[data-multiple-picker]',dialog),pickerGrid=qs('[data-multiple-photos]',dialog),
+      pickerCount=qs('[data-multiple-count]',dialog),pickerToggle=qs('[data-multiple-toggle]',dialog),
+      productSelect=qs('[data-multiple-product]',dialog),pickedViews=new Map(),loadedProducts=new Map();
+    let pickerRequest=0,pickerReady=false;
+    const {photoKey}=window.SalmosProductGalleryCard;
+    if(product)loadedProducts.set(Number(product.id),product);
+    if(productSelect)for(const item of products)productSelect.add(new Option(item.name,item.id));
+    const chosenProductId=()=>Number(product?.id??productSelect?.value);
+    const clearPrepared=()=>{pending=[];preparedShare=null;share.textContent='Compartir';retry.hidden=true;};
+    function syncDownloadButtons(){
+      const missing=choice.value==='multiple'&&(!pickerReady||[...pickedViews.values()].some(views=>views.size===0));
+      start.disabled=share.disabled=Boolean(run||missing);
+    }
+    function paintPhotoPicker(item){
+      const id=Number(item.id),rows=productDownloadPhotos(item),selection=pickedViews.get(id);
+      pickerGrid.innerHTML=rows.map((photo,index)=>{
+        const key=photoKey(photo),name='Vista '+(index+1);
+        return `<label class="product-view-picker-card">
+          <input type="checkbox" value="${escapeHtml(key)}" aria-label="Incluir ${name}" ${!selection||selection.has(key)?'checked':''}>
+          <img crossorigin="use-credentials" src="${escapeHtml(apiUrl(photo.url))}" alt="" loading="lazy" decoding="async">
+          <span>${name}</span>
+        </label>`;
+      }).join('');
+      const keys=rows.map(photoKey);
+      pickerReady=rows.length>0;
+      const count=()=>{
+        const checked=qsa('input:checked',pickerGrid).length;
+        pickerCount.textContent=rows.length?`${checked} de ${rows.length} seleccionadas`:'Este producto no tiene fotos.';
+        pickerToggle.disabled=!rows.length;
+        pickerToggle.textContent=rows.length&&checked===rows.length?'Desmarcar todas':'Marcar todas';
+        syncDownloadButtons();
+      };
+      pickerGrid.onchange=()=>{
+        pickedViews.set(id,new Set(qsa('input:checked',pickerGrid).map(input=>input.value)));
+        clearPrepared();
+        count();
+      };
+      pickerToggle.onclick=()=>{
+        const all=qsa('input:checked',pickerGrid).length===rows.length;
+        qsa('input',pickerGrid).forEach(input=>{input.checked=!all;});
+        pickedViews.set(id,new Set(all?[]:keys));
+        clearPrepared();
+        count();
+      };
+      count();
+    }
+    async function showPhotoPicker(){
+      const request=++pickerRequest;
+      const id=chosenProductId();
+      if(!id)return;
+      const saved=loadedProducts.get(id);
+      if(saved){paintPhotoPicker(saved);return;}
+      pickerReady=false;
+      pickerGrid.replaceChildren();pickerToggle.disabled=true;
+      pickerCount.textContent='Cargando fotos…';syncDownloadButtons();
+      try{
+        const {item}=await api('/api/admin/products/'+id);
+        if(!item)throw Error('Producto no encontrado.');
+        loadedProducts.set(id,item);
+        if(request===pickerRequest&&dialog.open)paintPhotoPicker(item);
+      }catch(error){
+        if(request===pickerRequest){pickerCount.textContent=error.message;syncDownloadButtons();}
+      }
+    }
+    function sync(){
+      const multiple=choice.value==='multiple';
+      dialog.classList.toggle('product-multiple-download',multiple);
+      dialog.classList.toggle('tiny-dialog',!multiple);
+      qs('[data-download-background-field]',dialog).hidden=multiple;
+      qs('[data-download-color-field]',dialog).classList.toggle('hidden',multiple||background.value!=='color');
+      picker.hidden=!multiple;
+      clearPrepared();
+      if(multiple)void showPhotoPicker();
+      else{++pickerRequest;syncDownloadButtons();}
+    }
+    if(productSelect)productSelect.onchange=()=>void showPhotoPicker();
+    choice.value=initialChoice;
+    choice.onchange=sync;
+    background.onchange=quality.onchange=color.onchange=clearPrepared;
     const download=async(retryPending=false,forShare=false)=>{
-      if(run)return;run={cancelled:false};const currentRun=run,targets=bulk?(retryPending?[...pending]:products):[product],options={choice:choice.value,background:background.value,color:color.value,quality:quality.value},files=[],failures=[];let completed=0,filename='';
-      for(const control of [choice,background,color,quality,start,retry,share])control.disabled=true;cancel.hidden=false;retry.hidden=true;
+      if(run||start.disabled)return;
+      run={cancelled:false};
+      const currentRun=run,targets=bulk?(retryPending?[...pending]:products):[product];
+      const options={choice:choice.value,background:background.value,color:color.value,quality:quality.value,views:new Map(pickedViews)};
+      const files=[],failures=[];let completed=0,filename='';
+      picker.disabled=true;
+      for(const control of [choice,background,color,quality,start,retry,share])control.disabled=true;
+      cancel.hidden=false;retry.hidden=true;
       try{
         for(let index=0;index<targets.length;index++){
           assertPhotoDownloadActive(currentRun);const target=targets[index],prefix=bulk?`${index+1} de ${targets.length} · ${target.name}: `:'';
           try{
-            status.textContent=prefix+'Cargando fotos…';const item=bulk?(await api(`/api/admin/products/${Number(target.id)}`)).item:product;if(!item)throw new Error('Producto no encontrado.');assertPhotoDownloadActive(currentRun);
+            status.textContent=prefix+'Cargando fotos…';const item=loadedProducts.get(Number(target.id))||(await api(`/api/admin/products/${Number(target.id)}`)).item;if(!item)throw new Error('Producto no encontrado.');assertPhotoDownloadActive(currentRun);
             const result=await prepareProductPhotoFiles(item,options,message=>{status.textContent=prefix+message;},currentRun);files.push(...result.files);filename=result.filename;completed++;
           }catch(error){if(error.name==='AbortError'||error.sessionExpired||!bulk)throw error;failures.push({...target,error:error.message});}
         }
@@ -9087,7 +9322,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         if(forShare&&files.length){preparedShare=files;share.textContent='Compartir imágenes preparadas';}else if(files.length){status.textContent='Armando ZIP…';if(bulk)for(const file of files){const parts=file.name.split('/'),folder=parts[0].replace(/-\d{14}-[a-f0-9]{8}$/i,''),leaf=parts.at(-1);file.name=`SALMOS-productos/${folder}-${leaf}`;}const blob=bulk||options.choice==='all'?await zipProductViews(files):files[0].blob;assertPhotoDownloadActive(currentRun);if(bulk){const stamp=new Date().toISOString().replace(/[:.]/g,'-');filename=`SALMOS-productos-${stamp}.zip`;}triggerPhotoDownload(blob,filename);if(!failures.length)dialog.close();}
         status.textContent=(files.length?forShare?'Imágenes listas. Tocá Compartir para elegir la aplicación.':bulk?`Descarga preparada: ${completed} productos · ${files.length} imágenes.`:'Descarga preparada.':'No se pudo preparar ninguna imagen.')+(failures.length?'\nPendientes:\n'+failures.map(item=>`${item.name}: ${item.error}`).join('\n'):'');retry.hidden=!pending.length;
       }catch(error){status.textContent=error.name==='AbortError'?'Descarga cancelada.':error.message;}
-      finally{for(const control of [choice,background,color,quality,start,retry,share])control.disabled=false;cancel.hidden=true;run=null;}
+      finally{
+        for(const control of [choice,background,color,quality,retry])control.disabled=false;
+        picker.disabled=false;
+        cancel.hidden=true;run=null;syncDownloadButtons();
+      }
     };
     share.onclick=async()=>{try{if(preparedShare)await sharePreparedImages(preparedShare,product?.name||'SALMOS · Productos');else await download(false,true);}catch(error){if(error.name!=='AbortError')status.textContent=error.message;}};start.onclick=()=>download();retry.onclick=()=>download(true);cancel.onclick=()=>{if(run){run.cancelled=true;status.textContent='Cancelando…';}};dialog.addEventListener('close',()=>{if(run)run.cancelled=true;},{once:true});
     sync();dialog.showModal();
@@ -9116,7 +9355,12 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const key=normalizeCategoryKey(raw),label=key.includes('crop')&&key.includes('over')?'Crop oversize':key.includes('over')?'Oversize':key.includes('crop')?'Crop':/clas|basic|regular/.test(key)?'Clásico':key.includes('baby')?'Baby tee':key.includes('boxy')?'Boxy':raw;
     return 'Corte '+label;
   }
-  function productGalleryDetails(product){return [productGalleryFit(product),productGalleryFabric(product)].filter(Boolean).join(' · ');}
+  function productGalleryDetails(product){
+    return window.SalmosProductGalleryCard.details(product,{
+      fit:productGalleryFit(product)||product.fit,
+      description:product.short_description||productGalleryFabric(product)
+    });
+  }
   function productGalleryFabric(product){
     const ids=(product.recipe?.materials||[]).map(m=>Number(m.material_id??m.materialId)),materials=state.materials.filter(m=>ids.includes(Number(m.id))),text=normalizeCategoryKey([product.short_description,product.description,...materials.map(m=>[m.name,...itemFeatures(m)].join(' '))].filter(Boolean).join(' '));
     if(!/algodon/.test(text)||!/peinado/.test(text)||!/(?:24[.,/ ]1|24\s*[:.]\s*1)/.test(text))return '';
@@ -9143,18 +9387,24 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       probe=productGalleryStyleProbe(product);const theme=getComputedStyle(probe),styles={title:getComputedStyle(qs('h2',probe)),verse:getComputedStyle(qs('.detail-verse-text',probe)),reference:getComputedStyle(qs('.detail-verse-reference',probe)),details:getComputedStyle(qs('.detail-description',probe)),price:getComputedStyle(qs('.price',probe))};
       const canvas=await window.SalmosProductGalleryCard.draw(document.createElement('canvas'),{
         images,title:product.name||'SALMOS',verse:product.verse_text,reference:product.verse_reference,
-        details:productGalleryDetails(product),price:money(product.price_cents),styles,
+        details:productGalleryDetails(product),price:product.price_cents>0?money(product.price_cents):'Consultar precio',styles,
         background:(ctx,canvas)=>drawStorefrontExportBackground(ctx,canvas,theme)
       });
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.png'};
     }finally{probe?.remove();images.forEach(image=>image.close?.());}
   }
   async function shareProductGalleryCard(button,share=false){
-    button.disabled=true;const status=qs('[data-gallery-status]'),gallery=state.productGallery,product=gallery.product;try{
+    const gallery=state.productGallery,product=gallery.product;
+    if(!share){
+      const sequence=state.productDownloadSequence=(state.productDownloadSequence||0)+1;
+      showProductPhotoDownload({product,sequence,initialChoice:'multiple'});
+      return;
+    }
+    button.disabled=true;const status=qs('[data-gallery-status]');try{
       const result=await renderProductGalleryCard(gallery),file=new File([result.blob],result.name,{type:'image/png'});
-      if(share&&navigator.canShare?.({files:[file]})){await navigator.share({title:product.name,files:[file]});}
-      else if(share){const dialog=ensureAdminDialog('productGalleryShareDialog','Compartir producto'),url=new URL('/'+String(product.slug||product.name||'producto').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,''),location.origin);qs('.dialog-body',dialog).innerHTML='<div class="admin-actions"><button type="button" class="btn btn-primary" data-save-share-card>Descargar imagen</button><a class="btn btn-ghost" data-share-wa target="_blank" rel="noopener">WhatsApp</a><a class="btn btn-ghost" data-share-fb target="_blank" rel="noopener">Facebook</a><button type="button" class="btn btn-ghost" data-copy-share-link>Copiar enlace</button></div>';qs('[data-share-wa]',dialog).href='https://wa.me/?text='+encodeURIComponent(product.name+' · '+money(product.price_cents)+(product.status==='published'?' '+url.href:''));qs('[data-share-fb]',dialog).href='https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(url.href);qs('[data-share-fb]',dialog).hidden=product.status!=='published';qs('[data-save-share-card]',dialog).onclick=()=>triggerPhotoDownload(result.blob,result.name);qs('[data-copy-share-link]',dialog).onclick=()=>navigator.clipboard.writeText(url.href).then(()=>toast('Enlace copiado','success')).catch(error=>toast(error.message,'error'));dialog.showModal();}
-      else triggerPhotoDownload(result.blob,result.name);if(status)status.textContent='';
+      if(navigator.canShare?.({files:[file]})){await navigator.share({title:product.name,files:[file]});}
+      else{const dialog=ensureAdminDialog('productGalleryShareDialog','Compartir producto'),url=new URL('/'+String(product.slug||product.name||'producto').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,''),location.origin);qs('.dialog-body',dialog).innerHTML='<div class="admin-actions"><button type="button" class="btn btn-primary" data-save-share-card>Descargar imagen</button><a class="btn btn-ghost" data-share-wa target="_blank" rel="noopener">WhatsApp</a><a class="btn btn-ghost" data-share-fb target="_blank" rel="noopener">Facebook</a><button type="button" class="btn btn-ghost" data-copy-share-link>Copiar enlace</button></div>';qs('[data-share-wa]',dialog).href='https://wa.me/?text='+encodeURIComponent(product.name+' · '+money(product.price_cents)+(product.status==='published'?' '+url.href:''));qs('[data-share-fb]',dialog).href='https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(url.href);qs('[data-share-fb]',dialog).hidden=product.status!=='published';qs('[data-save-share-card]',dialog).onclick=()=>triggerPhotoDownload(result.blob,result.name);qs('[data-copy-share-link]',dialog).onclick=()=>navigator.clipboard.writeText(url.href).then(()=>toast('Enlace copiado','success')).catch(error=>toast(error.message,'error'));dialog.showModal();}
+      if(status)status.textContent='';
     }catch(error){if(error.name!=='AbortError'&&status)status.textContent=error.message;}finally{button.disabled=false;}
   }
   function applyCanvasBrightness(ctx,canvas,value,saturation=100){const brightness=Math.max(0,Math.min(200,Number(value)||0));saturation=Math.max(0,Math.min(200,Number(saturation)||0));if(brightness===100&&saturation===100)return;const temp=document.createElement('canvas');temp.width=canvas.width;temp.height=canvas.height;const paint=temp.getContext('2d');paint.drawImage(canvas,0,0);ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);ctx.filter=`brightness(${brightness/100}) saturate(${saturation/100})`;ctx.drawImage(temp,0,0);ctx.restore();}

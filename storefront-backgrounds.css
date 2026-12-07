@@ -93,7 +93,41 @@ body:not(.store-home-view):not(.wholesale-view) .storefront-page-offer,.store-or
 .storefront #productModal .detail-gallery-scroll[data-photo-background="none"] .detail-media-strip {
   background-color:transparent;
 }
-.storefront #productModal .product-multiple-slide { overflow:hidden; }
-.storefront #productModal .product-multiple-slide > canvas {
-  display:block; width:100%; height:100%; min-height:0; max-height:100%; object-fit:contain;
+.storefront #productModal .detail-media-strip { align-items: flex-start; }
+.storefront #productModal .product-multiple-slide {
+  box-sizing: border-box; display: grid; align-content: start; justify-items: stretch;
+  aspect-ratio: auto; min-height: 0; gap: 8px; padding: 8px 10px 9px;
 }
+.product-multiple-title {
+  margin: 1px 32px 2px 0; padding: 5px 9px; border-radius: 9px;
+  background: #21180f; color: #fff5e5; font-size: clamp(1.02rem,2.35vw,1.6rem);
+  line-height: 1.16; overflow-wrap: anywhere;
+}
+:root[data-theme="light"] .product-multiple-title { background: #fff9eb; color: #2b1e14; }
+.product-multiple-photos {
+  min-width: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px;
+}
+.product-multiple-photos[data-view-count="1"] { grid-template-columns: minmax(0,1fr); }
+.storefront #productModal .product-multiple-photos .product-multiple-photo {
+  width: 100%; height: auto; aspect-ratio: 5/4; min-width: 0;
+  object-fit: contain; background: transparent; cursor: zoom-in;
+}
+.product-multiple-caption {
+  border-radius: 12px; padding: 11px 14px; background: #21180f; color: #fff5e5;
+  text-align: center; overflow-wrap: anywhere; border: 1px solid #b59a6b77;
+}
+:root[data-theme="light"] .product-multiple-caption { background: #fff9eb; color: #2b1e14; }
+.product-multiple-caption p { margin: 0; }
+.product-multiple-caption .product-multiple-verse {
+  white-space: pre-line; font: italic 600 clamp(1.02rem,1.35vw,1.26rem)/1.36 Georgia,serif;
+}
+.product-multiple-caption .product-multiple-reference {
+  margin-top: 5px; color: #ffe09c; font: 700 clamp(.93rem,1.12vw,1.1rem)/1.28 Georgia,serif;
+}
+.product-multiple-caption .product-multiple-details {
+  margin-top: 7px; font-size: clamp(.88rem,1vw,1rem); line-height: 1.35;
+}
+.product-multiple-caption .product-multiple-price {
+  display: block; margin-top: 7px; color: #ffe09c; font-size: clamp(1.12rem,1.8vw,1.55rem); line-height: 1.15;
+}
+:root[data-theme="light"] .product-multiple-caption :is(.product-multiple-reference,.product-multiple-price) { color: #69400e; }
