@@ -5667,13 +5667,21 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     state.flyerSearch=query;const host=qs('#flyerAdminGallery');if(!host)return;const normalized=String(query).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');const items=(state.flyers||[]).filter(f=>[JSON.stringify(f),Number(f.public)?'público':'interno'].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').includes(normalized));host.innerHTML=items.map(flyerGalleryCard).join('')||'<div class="empty-state"><strong>Sin flyers en esta búsqueda.</strong></div>';const count=qs('#flyerGalleryCount');if(count)count.textContent=`${items.length} de ${state.flyers.length}`;
   }
   function openEditablePassage(text,reference,options={}){
+    const photo=asset=>({id:asset.id,name:asset.name||asset.file_name||'Imagen',url:mockupAssetUrl(asset)});
     return window.SalmosAdminMedia.openPassage(text,reference,{...options,
       resolveDesign:id=>/^design-\d+$/.test(id)?apiUrl('/api/admin/design-assets/'+id.slice(7)+'/file'):null,
       savePlate:(file,metadata,media)=>window.SalmosPlacas.save(file,metadata,{api,media,parent:options.parent}),
-      loadBackgrounds:async()=>{
-      const assets=state.designAssets.length?state.designAssets:(await api('/api/admin/design-assets')).items||[];
-      return assets.filter(asset=>asset.scope!=='clients'&&asset.kind!=='sheet'&&!Number(asset.hidden)&&(!asset.mime_type||asset.mime_type.startsWith('image/'))).map(asset=>({id:'design-'+asset.id,name:asset.name||asset.file_name||'Diseño SALMOS',thumb:designThumbnailUrl(asset),src:apiUrl('/api/admin/design-assets/'+Number(asset.id)+'/file')}));
-        }});
+      loadBackgrounds:async(force=false)=>{
+        const assets=!force&&state.designAssets.length?state.designAssets:(await api('/api/admin/design-assets')).items||[];
+        return assets.filter(asset=>asset.scope!=='clients'&&asset.kind!=='sheet'&&!Number(asset.hidden)&&(!asset.mime_type||asset.mime_type.startsWith('image/')))
+          .map(asset=>({id:'design-'+asset.id,name:asset.name||asset.file_name||'Diseño SALMOS',thumb:designThumbnailUrl(asset),src:apiUrl('/api/admin/design-assets/'+Number(asset.id)+'/file')}));
+      },
+      openDesignUpload:refresh=>{
+        openDesignUpload('passage');
+        qs('#designUploadDialog').addEventListener('close',refresh,{once:true});
+      },
+      uploadPassageImage:async file=>photo(await uploadReusableBackground(file,file.name.replace(/\.[^.]+$/,'')))
+    });
   }
   async function renderFlyers(tab=state.flyerTab||'flyers'){
     state.flyerTab=tab;
@@ -7568,7 +7576,7 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
     }
       if(kind==='sheet')clearSheetDraft();
       qs('#designUploadDialog').close();state.costingLoaded=false;toast(kind==='sheet'?'Plancha guardada':'Diseños guardados','success');
-      if(state.designUploadContext==='production'){state.productionDesignSalmosOnly=false;(state.designTagFilters??={}).production=[];state.productionDesignSearch='';state.productionDesignSearchReset=true;const key=mockupBaseAsset()?mockupViewKey():null;state.productionQueuedDesigns??=[];for(const asset of uploaded.filter(asset=>asset.kind==='individual'))state.productionQueuedDesigns.push({id:Number(asset.id),viewKey:key});await placeQueuedProductionDesigns();renderProductionDesignGallery();renderProductionSelectedDesigns();}else await renderDesigns();
+      if(state.designUploadContext==='production'){state.productionDesignSalmosOnly=false;(state.designTagFilters??={}).production=[];state.productionDesignSearch='';state.productionDesignSearchReset=true;const key=mockupBaseAsset()?mockupViewKey():null;state.productionQueuedDesigns??=[];for(const asset of uploaded.filter(asset=>asset.kind==='individual'))state.productionQueuedDesigns.push({id:Number(asset.id),viewKey:key});await placeQueuedProductionDesigns();renderProductionDesignGallery();renderProductionSelectedDesigns();}else if(state.designUploadContext!=='passage')await renderDesigns();
     }finally{restoreControls();button.disabled=false;button.textContent=originalLabel;}
   }
   function designTagFilterHtml(key,items){const tags=[...new Set(items.flatMap(a=>a.tags||[]))];const selected=state.designTagFilters?.[key]||[];return `<div class="design-filter-line">${designTagPickerHtml('filter-'+key,selected).replace('class="field design-tag-picker"','class="field design-tag-picker design-tag-filter-dropdown"').replace(/data-design-tag-choice value="([^"]*)"/g,(_,tag)=>`data-design-tag-choice data-design-filter="${escapeHtml(key)}" data-tag="${tag}" value="${tag}"`).replace('<label>Etiquetas</label>','<label>Filtrar por etiquetas</label>').replace('Elegir etiquetas','Filtrar etiquetas')}<button type="button" class="icon-btn" data-clear-design-tags="${escapeHtml(key)}" aria-label="Limpiar filtros de etiquetas"><i class="fa-solid fa-eraser"></i></button></div>`;}
@@ -9485,13 +9493,25 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   }
   document.addEventListener('change',event=>{if(event.target.matches('[data-product-audience]'))updateProductionAudienceSelection(event.target.closest('[data-audience-scope]'));});
   document.addEventListener('click',event=>{const button=event.target.closest('[data-audience-unisex]');if(!button)return;event.preventDefault();const scope=button.closest('[data-audience-scope]');for(const input of qsa('[data-product-audience]',scope))if(['Hombre','Mujer'].includes(input.value))input.checked=true;updateProductionAudienceSelection(scope);});
+  async function uploadReusableBackground(file,name,token=crypto.randomUUID()){
+    const form=new FormData();
+    form.append('file',file);
+    form.append('name',name);
+    form.append('assetType','background');
+    form.append('uploadToken',token);
+    const {item}=await api('/api/admin/mockup-assets',{method:'POST',body:form});
+    if(!item?.id)throw new Error('No se confirmó la imagen. Volvé a intentar.');
+    state.mockupAssets=[...state.mockupAssets.filter(asset=>Number(asset.id)!==Number(item.id)),item];
+    state.mockupAssetsRevision=(state.mockupAssetsRevision||0)+1;
+    return item;
+  }
   window.SalmosStorefrontVisualsAdmin.init({
     load:async()=>{
       const [,settings,products,publicConfig]=await Promise.all([loadMockupAssets(true),api('/api/admin/settings'),api('/api/admin/products'),api('/api/config/public'),ensureCategories()]);
       state.settings={...state.settings,...settings.settings};
       return {assets:state.mockupAssets,products:products.items||[],categories:state.categories,settings:state.settings,publicConfig};
     },
-    uploadBackground:async(file,name,token)=>{const form=new FormData();form.append('file',file);form.append('name',name);form.append('assetType','background');form.append('uploadToken',token);const data=await api('/api/admin/mockup-assets',{method:'POST',body:form});if(!data.item?.id)throw new Error('No se confirmó el fondo. Volvé a intentar.');state.mockupAssets=[...state.mockupAssets.filter(asset=>Number(asset.id)!==Number(data.item.id)),data.item];state.mockupAssetsRevision=(state.mockupAssetsRevision||0)+1;return data.item;},
+    uploadBackground:uploadReusableBackground,
     assetUrl:mockupAssetUrl,toast,
     saveBackgrounds:backgrounds=>api('/api/admin/storefront/preferences',{method:'PATCH',body:JSON.stringify({backgrounds})}),
     saveCovers:async changes=>{

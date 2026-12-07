@@ -41,7 +41,10 @@
     const appearance={color:'#fff0f2',opacity:93,fontId:'gf-lora',bold:false,italic:false,underline:false,textColor:'#402437',fontSize:54,rect:{x:.07,y:.073,w:.86,h:.85},colors:['#fff0f4','#edb4d0','#c8c0ef','#728cae'],gradient:'vertical'};
     try{const saved=options.composition?options.composition.appearance:JSON.parse(localStorage.getItem('salmos-passage-wrapper')||'null');for(const key of ['color','textColor'])if(/^#[0-9a-f]{6}$/i.test(saved?.[key]||''))appearance[key]=saved[key];if(Number.isFinite(saved?.opacity))appearance.opacity=clamp(saved.opacity,0,100);if(fonts.some(f=>f.id===saved?.fontId))appearance.fontId=saved.fontId;for(const key of ['bold','italic','underline'])appearance[key]=saved?.[key]===true;if(Number.isFinite(saved?.fontSize))appearance.fontSize=clamp(saved.fontSize,24,96);const r=saved?.rect;if(r&&[r.x,r.y,r.w,r.h].every(Number.isFinite)&&r.w>=.2&&r.h>=.2&&r.x>=0&&r.y>=0&&r.x+r.w<=1&&r.y+r.h<=1)appearance.rect={...r};if(Array.isArray(saved?.colors)&&saved.colors.length===4&&saved.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)))appearance.colors=saved.colors;if(gradientTypes.some(([id])=>id===saved?.gradient))appearance.gradient=saved.gradient;}catch{}
     const initial={id:'nina',name:'La niña de sus ojos',src:new URL('admin-nina-ojos-bg.png',document.baseURI).href};
-    let art=initial,background=null,mode='background',backgroundMode='gradient',selected='text',library=[],baseLibrary=[],filter='',turn=0,timer,latest,drag,picking=null,stickerInitialized=false;
+    let art=initial,background=null,mode='background',backgroundMode='gradient',selected='text',library=[],baseLibrary=[],galleryTab='designs',turn=0,timer,latest,drag,picking=null,stickerInitialized=false;
+    const gallerySearch={designs:'',images:''};
+    let galleryNotice='';
+    const galleryLabels={designs:'Diseños SALMOS',images:'Imágenes'};
     const stickerDefault={x:.285,y:.05,w:.43,h:.43};
     const stickers=[];
     let activeSticker=null,paintedArtwork=[];
@@ -222,26 +225,104 @@
       host.replaceChildren();
       for(const asset of items){
         const pick=button('',()=>choose(asset)),img=node('img');
-        img.src=asset.thumb||asset.src;img.alt='';img.loading='lazy';
+        img.alt='';img.loading='lazy';img.crossOrigin='use-credentials';img.src=asset.thumb||asset.src;
         pick.dataset.passageBackground=asset.id;
         pick.setAttribute('aria-pressed',String(asset.id===active?.id));
-        pick.setAttribute('aria-label',(mode==='sticker'&&host!==baseGallery?'Agregar sticker ':'Elegir ')+asset.name);
+        pick.setAttribute('aria-label',(mode==='sticker'&&host!==baseGallery&&asset.id.startsWith('design-')?'Agregar sticker ':'Elegir ')+asset.name);
         pick.append(img,node('span','',asset.name));host.append(pick);
       }
     }
     function searchKey(value){
       return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
     }
-    function matchingDesigns(term){
-      const words=searchKey(term).split(/\s+/).filter(Boolean);
-      return [initial,...library].filter(asset=>{
-        const label=searchKey(asset.name);
-        return words.every(word=>label.includes(word));
-      });
+    function matchingArtwork(){
+      const words=searchKey(gallerySearch[galleryTab]).split(/\s+/).filter(Boolean);
+      const items=galleryTab==='images'?baseLibrary:[initial,...library];
+      return items.filter(({name})=>words.every(word=>searchKey(name).includes(word)));
+    }
+    function selectGalleryImage(asset){
+      if(galleryTab==='designs'){selectArt(asset);return;}
+      if(mode==='sticker'){
+        background=asset;
+        backgroundMode='library';
+        syncBackdrop();
+      }else art=asset;
+      paintGalleries();
+      update();
+    }
+    function gallerySelection(){
+      if(mode==='background')return art;
+      return galleryTab==='images'?background:activeSticker?.asset;
+    }
+    function paintGalleryTabs(host){
+      for(const tab of host.children)tab.setAttribute('aria-pressed',String(tab.dataset.galleryTab===galleryTab));
+    }
+    function galleryTabs(){
+      const host=node('div','passage-gallery-tabs');
+      host.setAttribute('role','group');
+      host.setAttribute('aria-label','Origen de las imágenes');
+      for(const [id,label] of Object.entries(galleryLabels)){
+        const tab=button(label,()=>{
+          if(galleryTab===id)return;
+          galleryTab=id;
+          paintGalleries();
+          refreshExpanded?.();
+        });
+        tab.dataset.galleryTab=id;
+        host.append(tab);
+      }
+      paintGalleryTabs(host);
+      return host;
+    }
+    function galleryField(input){
+      const label=galleryTab==='images'?'Buscar imagen':'Buscar diseño SALMOS';
+      input.placeholder=label+'…';
+      input.setAttribute('aria-label',label);
+      if(input.value!==gallerySearch[galleryTab])input.value=gallerySearch[galleryTab];
+    }
+    function imageAsset(asset){
+      return {...asset,id:'base-'+asset.id,src:asset.src||asset.url};
+    }
+    function newImagePicker(){
+      const file=node('input');
+      file.type='file';file.accept=upload.accept;file.multiple=true;file.hidden=true;
+      const add=button('',()=>file.click(),'icon-btn passage-gallery-add');
+      const symbol=node('i','fa-solid fa-plus');symbol.setAttribute('aria-hidden','true');
+      add.append(symbol);add.title='Subir imágenes para las placas';add.setAttribute('aria-label',add.title);
+      file.onchange=async()=>{
+        const files=[...file.files];file.value='';
+        if(!files.length)return;
+        add.disabled=true;
+        const errors=[];
+        let selectedAsset;
+        try{
+          for(const image of files){
+            if(image.size>20*1024*1024||!['image/png','image/jpeg','image/webp'].includes(image.type)){
+              errors.push(image.name+': elegí PNG, JPG o WebP de hasta 20 MB.');continue;
+            }
+            try{
+              const saved=imageAsset(await options.uploadPassageImage(image));
+              baseLibrary=[saved,...baseLibrary.filter(asset=>asset.id!==saved.id)];
+              selectedAsset=saved;
+            }catch(error){errors.push(image.name+': '+error.message);}
+          }
+          if(!dialog.open)return;
+          gallerySearch.images='';
+          if(selectedAsset&&galleryTab==='images')selectGalleryImage(selectedAsset);
+          galleryNotice=errors.join(' ');
+          paintGalleries();refreshExpanded?.();
+        }finally{add.disabled=false;}
+      };
+      return {add,file};
     }
     function paintGalleries(){
-      const available=matchingDesigns(filter);
-      drawGallery(artGallery,available.slice(0,80),mode==='sticker'?activeSticker?.asset:art,selectArt);
+      const available=matchingArtwork();
+      libraryStatus.textContent=galleryNotice;
+      paintGalleryTabs(inlineTabs);galleryField(search);
+      inlineImagePicker.add.hidden=galleryTab!=='images'||!options.uploadPassageImage;
+      artGallery.setAttribute('aria-label',galleryLabels[galleryTab]);
+      drawGallery(artGallery,available.slice(0,80),gallerySelection(),selectGalleryImage);
+      if(!available.length)artGallery.append(node('small','',galleryTab==='images'?'Subí una imagen o cambiá la búsqueda.':'No hay diseños con esa búsqueda.'));
       drawGallery(baseGallery,baseLibrary,background,asset=>{background=asset;paintGalleries();update();});
     }
     function paintStickers(){
@@ -262,27 +343,43 @@
     const expandArt=button('',()=>expand(), 'passage-expand-gallery icon-btn');
     const expandIcon=node('i','fa-solid fa-expand');expandIcon.setAttribute('aria-hidden','true');expandArt.append(expandIcon);
     expandArt.title='Expandir diseños';expandArt.setAttribute('aria-label',expandArt.title);
-    const searchRow=node('div','plate-design-search519');search.replaceWith(searchRow);searchRow.append(search,expandArt);
+    const searchRow=node('div','plate-design-search519'),inlineTabs=galleryTabs(),inlineImagePicker=newImagePicker();
+    search.replaceWith(inlineTabs,searchRow);
+    searchRow.append(search,inlineImagePicker.add,inlineImagePicker.file,expandArt);
     function expand(){
       closeColor();cancelPicking();
-      const expanded=modal('Diseños SALMOS'),toolbar=node('div','passage-gallery-toolbar');
+      const expanded=modal('Galería para la placa'),toolbar=node('div','passage-gallery-toolbar');
       const field=node('input'),grid=node('div','passage-expanded-gallery'),count=node('small');
+      const tabs=galleryTabs(),images=newImagePicker(),uploadDesign=button('',()=>{
+        options.openDesignUpload(()=>void loadDesignGallery(true));
+      },'icon-btn passage-gallery-add');
+      const plus=node('i','fa-solid fa-plus');plus.setAttribute('aria-hidden','true');uploadDesign.append(plus);
+      uploadDesign.title='Subir un diseño SALMOS';uploadDesign.setAttribute('aria-label',uploadDesign.title);
       expanded.classList.add('passage-gallery-dialog');
-      field.type='search';field.placeholder='Buscar diseño SALMOS…';field.value=search.value;
-      field.autocomplete='off';field.setAttribute('aria-label','Buscar diseño SALMOS');
-      count.setAttribute('aria-live','polite');grid.setAttribute('aria-label','Galería de diseños');
-      toolbar.append(field,count);expanded.append(toolbar,grid);
+      field.type='search';field.autocomplete='off';
+      count.setAttribute('aria-live','polite');
+      const notice=node('p','passage-gallery-notice');
+      notice.setAttribute('role','status');
+      toolbar.append(tabs,field,images.add,images.file,uploadDesign,count);expanded.append(toolbar,notice,grid);
       function fill(){
-        const items=matchingDesigns(field.value);
-        drawGallery(grid,items,mode==='sticker'?activeSticker?.asset:art,asset=>{selectArt(asset);expanded.close();});
-        count.textContent=items.length+' de '+(library.length+1);
-        if(!items.length)grid.append(node('p','passage-gallery-empty','No hay diseños con esa búsqueda.'));
+        const items=matchingArtwork();
+        paintGalleryTabs(tabs);galleryField(field);
+        images.add.hidden=galleryTab!=='images'||!options.uploadPassageImage;
+        uploadDesign.hidden=galleryTab!=='designs'||!options.openDesignUpload;
+        grid.setAttribute('aria-label',galleryLabels[galleryTab]);
+        drawGallery(grid,items,gallerySelection(),asset=>{selectGalleryImage(asset);expanded.close();});
+        count.textContent=items.length+' de '+(galleryTab==='images'?baseLibrary.length:library.length+1);
+        notice.textContent=galleryNotice;
+        notice.hidden=!galleryNotice;
+        if(!items.length)grid.append(node('p','passage-gallery-empty',galleryTab==='images'?'Subí una imagen o cambiá la búsqueda.':'No hay diseños con esa búsqueda.'));
         grid.scrollTop=0;
       }
-      refreshExpanded=fill;field.oninput=fill;fill();field.focus({preventScroll:true});
+      refreshExpanded=fill;
+      field.oninput=()=>{gallerySearch[galleryTab]=field.value;fill();paintGalleries();};
+      fill();field.focus({preventScroll:true});
       expanded.addEventListener('close',()=>{refreshExpanded=null;expandArt.focus({preventScroll:true});},{once:true});
     }
-    search.oninput=()=>{filter=search.value;paintGalleries();};
+    search.oninput=()=>{gallerySearch[galleryTab]=search.value;paintGalleries();};
     function addSticker(asset){
       const index=stickers.length,rect=index?{x:.1+.055*(index%9),y:.12+.045*(index%8),w:.35,h:.35}:{...stickerDefault};
       const layer={asset,rect,front:false};
@@ -312,7 +409,8 @@
       mode=next;selected='text';
       if(mode==='sticker'&&!stickerInitialized){
         stickerInitialized=true;appearance.rect={x:.07,y:.59,w:.86,h:.35};
-        addSticker(art);
+        if(art.id.startsWith('base-')){background=art;backgroundMode='library';}
+        else addSticker(art);
       }
       syncBackdrop();paintStickers();paintGalleries();update();
     }
@@ -454,17 +552,40 @@
       trigger.focus({preventScroll:true});
     },true);
     dialog.addEventListener('close',()=>{turn++;clearTimeout(timer);urls.forEach(url=>URL.revokeObjectURL(url));});
-    if(options.loadBackgrounds)Promise.resolve().then(options.loadBackgrounds).then(items=>{
-      if(!dialog.open)return;
-      library=items.filter(a=>a.id!=='nina');let resolved=false;
-      for(const asset of [art,...stickers.map(layer=>layer.asset)]){
-        if(asset.src)continue;
-        const match=library.find(a=>a.id===asset.id);
-        if(match){Object.assign(asset,match);resolved=true;}
+    async function loadDesignGallery(force=false){
+      if(!options.loadBackgrounds)return;
+      try{
+        const items=await options.loadBackgrounds(force);
+        if(!dialog.open)return;
+        library=items.filter(asset=>asset.id!=='nina');
+        let resolved=false;
+        for(const asset of [art,...stickers.map(layer=>layer.asset)]){
+          if(asset.src)continue;
+          const match=library.find(item=>item.id===asset.id);
+          if(match){Object.assign(asset,match);resolved=true;}
+        }
+        paintStickers();paintGalleries();refreshExpanded?.();
+        if(resolved)update();
+      }catch(error){
+        galleryNotice='No se pudo abrir la galería de diseños. '+error.message;
+        paintGalleries();refreshExpanded?.();
       }
-      paintStickers();paintGalleries();refreshExpanded?.();if(resolved)update();
-    }).catch(e=>libraryStatus.textContent='No se pudo abrir la galería de diseños. '+e.message);
-    const baseLoader=options.loadBaseBackgrounds||(()=>window.SalmosMarketingBridge?.backgrounds?.()||[]);Promise.resolve().then(baseLoader).then(items=>{if(!dialog.open)return;baseLibrary=items.map(a=>({...a,id:'base-'+a.id,src:a.src||a.url}));if(background&&!background.src)background=baseLibrary.find(a=>a.id===background.id)||background;else if(!background)background=baseLibrary[0]||null;paintGalleries();if(mode==='sticker'&&backgroundMode==='library')update();}).catch(e=>libraryStatus.textContent='No se pudieron abrir los fondos: '+e.message);
+    }
+    void loadDesignGallery();
+    const baseLoader=options.loadBaseBackgrounds||(()=>window.SalmosMarketingBridge?.backgrounds?.()||[]);
+    Promise.resolve().then(baseLoader).then(items=>{
+      if(!dialog.open)return;
+      const existing=new Set(baseLibrary.map(asset=>asset.id));
+      baseLibrary.push(...items.map(imageAsset).filter(asset=>!existing.has(asset.id)));
+      const resolve=asset=>asset?.src?asset:baseLibrary.find(item=>item.id===asset?.id)||asset;
+      art=resolve(art);
+      background=resolve(background)||baseLibrary[0]||null;
+      paintGalleries();refreshExpanded?.();
+      if(art.id.startsWith('base-')||mode==='sticker'&&backgroundMode==='library')update();
+    }).catch(error=>{
+      galleryNotice='No se pudieron abrir las imágenes: '+error.message;
+      paintGalleries();refreshExpanded?.();
+    });
     paintStickers();paintGalleries();syncBackdrop();update();return dialog;
   }
   window.SalmosPassageEditor={open,gradient,gradientTypes,fitStickerRect,resizeStickerRect};

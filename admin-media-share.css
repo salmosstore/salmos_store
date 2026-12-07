@@ -139,3 +139,24 @@
     grid-template-columns: repeat(auto-fill,minmax(min(100%,83px),1fr)); padding: 8px; gap: 5px;
   }
 }
+
+
+.passage-gallery-tabs {
+  display: flex; align-items: center; gap: 5px;
+}
+.passage-dialog .passage-gallery-tabs button, .passage-gallery-dialog .passage-gallery-tabs button {
+  padding: 6px 11px; border: 1px solid #ae7a97; border-radius: 999px;
+  background: #56374b; color: #fff1f7; white-space: nowrap; font: 600 13px system-ui;
+}
+.passage-dialog .passage-gallery-tabs button[aria-pressed=true],
+.passage-gallery-dialog .passage-gallery-tabs button[aria-pressed=true] {
+  background: #f0b2d0; color: #3b1d30;
+}
+.passage-gallery-add { flex: none; width: 36px; height: 36px; }
+.passage-dialog .passage-gallery-add[hidden], .passage-gallery-dialog .passage-gallery-add[hidden],
+.passage-dialog .plate-design-search519 input[type=file], .passage-gallery-toolbar input[type=file] { display: none; }
+@media (max-width: 650px) {
+  .passage-gallery-toolbar { flex-wrap: wrap; gap: 6px; }
+  .passage-gallery-toolbar .passage-gallery-tabs { flex-basis: 100%; }
+}
+.passage-gallery-notice { flex: none; margin: 0; padding: 7px 16px; color: #ffe1ad; }
