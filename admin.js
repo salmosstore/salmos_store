@@ -5661,7 +5661,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function flyerGalleryCard(f){
     const mime=String(f.mime_type||''),name=f.title||f.file_name||'Flyer';
     const media=mime.startsWith('image/')?`<img src="${escapeHtml(f.url)}" alt="${escapeHtml(name)}" loading="lazy">`:mime.startsWith('video/')?`<video src="${escapeHtml(f.url)}" muted playsinline preload="metadata"></video>`:'<div class="flyer-file-icon">PDF</div>';
-    return `<button type="button" class="flyer-gallery-card" data-open-flyer="${f.id}" title="${escapeHtml(name)}"><div class="flyer-gallery-media">${media}</div><strong>${escapeHtml(name)}</strong><small>${escapeHtml(f.file_name||'')} · ${Number(f.public)?'Público':'Interno'}</small>${Number(f.public)?'<span class="flyer-public-dot" title="Público"></span>':''}</button>`;
+    return `<button type="button" class="flyer-gallery-card" data-open-flyer="${f.id}" title="${escapeHtml(name)}"><div class="flyer-gallery-media">${media}</div><strong>${escapeHtml(name)}</strong><small>${escapeHtml(f.file_name||'')} · ${Number(f.public)?'Público':'Interno'}</small>${window.SalmosPlacas.counters(f,'flyer').outerHTML}${Number(f.public)?'<span class="flyer-public-dot" title="Público"></span>':''}</button>`;
   }
   function paintFlyerGallery(query=state.flyerSearch||''){
     state.flyerSearch=query;const host=qs('#flyerAdminGallery');if(!host)return;const normalized=String(query).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');const items=(state.flyers||[]).filter(f=>[JSON.stringify(f),Number(f.public)?'público':'interno'].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').includes(normalized));host.innerHTML=items.map(flyerGalleryCard).join('')||'<div class="empty-state"><strong>Sin flyers en esta búsqueda.</strong></div>';const count=qs('#flyerGalleryCount');if(count)count.textContent=`${items.length} de ${state.flyers.length}`;
@@ -5686,6 +5686,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const f=state.flyers.find(x=>Number(x.id)===Number(id));if(!f)return;state.activeFlyerId=Number(f.id);
     const mime=String(f.mime_type||''),stage=qs('#flyerDetailPreview');
     stage.innerHTML=mime.startsWith('image/')?`<img src="${escapeHtml(f.url)}" alt="">`:mime.startsWith('video/')?`<video src="${escapeHtml(f.url)}" controls playsinline></video>`:`<a class="btn btn-ghost" href="${escapeHtml(f.url)}" target="_blank" rel="noopener">Abrir PDF</a>`;
+    stage.append(window.SalmosPlacas.counters(f,'flyer'));
     qs('#flyerDetailHeading').textContent=f.title||f.file_name||'Flyer';qs('#flyerDetailTitle').value=f.title||'';qs('#flyerDetailSort').value=Number(f.sort_order)||0;qs('#flyerDetailPublic').checked=Boolean(Number(f.public));window.SalmosShare.open({flyer:f,container:qs('#flyerSharePanel')});qs('#flyerDetailDialog')?.showModal();
   }
 

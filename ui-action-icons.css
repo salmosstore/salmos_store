@@ -1,0 +1,41 @@
+.salmos-action-icon {
+  --icon-size: 1em;
+  display:inline-block; flex:none; width:var(--icon-size); height:var(--icon-size);
+  pointer-events:none; background:currentColor;
+  -webkit-mask:var(--salmos-icon) center/contain no-repeat;
+  mask:var(--salmos-icon) center/contain no-repeat;
+}
+.salmos-action-icon::before,.salmos-action-icon::after { content:none; }
+.salmos-action-icon.fa-eye {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M1.6%2012a11.1%2011.1%200%200%201%2020.8%200%2011.1%2011.1%200%200%201-20.8%200Z%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222%22/%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%223.6%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-pen {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22black%22%20d%3D%22m15%203%206%206-11%2011-7%201%201-7L15%203zm-9%2012-1%204%204-1%209-9-3-3-9%209z%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-floppy-disk {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M3%202h14l5%205v15H2V2h1Zm3%202v6h12V6l-2-2H6Zm0%2011v5h12v-5H6Z%22%20fill-rule=%22evenodd%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-trash-can {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22black%22%20d%3D%22M8%202h8l1%203h4v2H3V5h4l1-3zm1%203h6l-.4-1H9.4L9%205zM5%209h14l-1%2012H6L5%209zm4%202v8h2v-8H9zm4%200v8h2v-8h-2z%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-download {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M10%202h4v10l4-4%203%203-9%209-9-9%203-3%204%204V2zM2%2020h20v3H2z%22%2F%3E%3C%2Fsvg%3E");
+}
+.salmos-action-icon.fa-share-nodes {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22black%22%20fill-rule%3D%22evenodd%22%20d%3D%22M18%201a4%204%200%201%201-3.7%205.5L8%2010.1a4%204%200%200%201%200%203.8l6.3%203.6A4%204%200%201%201%2013%2020v-.3L6.7%2016a4%204%200%201%201%200-8L13%204.3V5a4%204%200%200%201%205-4z%22%2F%3E%3C%2Fsvg%3E");
+}
+.salmos-action-icon.fa-mobile-screen-button {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Crect%20x=%226%22%20y=%221.3%22%20width=%2212%22%20height=%2221.4%22%20rx=%222.8%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222.4%22/%3E%3Ccircle%20cx=%2212%22%20cy=%2219%22%20r=%221.15%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-rotate {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M20.5%2011A8.5%208.5%200%201%200%2018%2018m2.5-7V4m0%207H14%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222.4%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-sort-up {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Cpath%20d=%22M12%205%2022%2016H2Z%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-child-reaching {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns=%22http%3A//www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Ccircle%20cx=%2212%22%20cy=%224%22%20r=%222.55%22/%3E%3Cpath%20d=%22M3.5%207.1%209%2010.4l.8%204.2-1.6%206.6m12.3-14.1L15%2010.4l-.8%204.2%201.6%206.6m-5.5-7h3.4%22%20fill=%22none%22%20stroke=%22black%22%20stroke-width=%222.75%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22/%3E%3C/svg%3E");
+}
+.salmos-action-icon.fa-copy {
+  --salmos-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20fill%3D%22black%22%20d%3D%22M8%202h12v15H8V2zm2%202v11h8V4h-8zM4%207h2v13h9v2H4V7z%22/%3E%3C/svg%3E");
+}

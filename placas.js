@@ -13,7 +13,40 @@
     h.id='plate-title-'+crypto.randomUUID();
     d.setAttribute('aria-labelledby',h.id);close.setAttribute('aria-label','Cerrar');head.append(h,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;
   }
-  function statText(d){return `${Number(d.downloads)||0} descargas · ${Number(d.shares)||0} compartidas · ${Number(d.devices)||0} dispositivos`;}
+  const countFields=[
+    ['downloads','download','descarga','descargas'],
+    ['shares','share-nodes','vez que se compartió','veces que se compartió'],
+    ['devices','mobile-screen-button','dispositivo','dispositivos']
+  ];
+  const countKey=(item,kind=item.kind)=>String(item.counterId||(kind==='flyer'?'flyer-'+item.id:item.id));
+  function glyph(name){
+    const icon=el('i','fa-solid fa-'+name+' salmos-action-icon');icon.setAttribute('aria-hidden','true');return icon;
+  }
+  function adminAction(icon,label,callback){
+    const action=btn('',callback);action.className='plate-admin-action';
+    action.title=label;action.setAttribute('aria-label',label);action.append(glyph(icon));return action;
+  }
+  function fillCounters(host,values){
+    host.replaceChildren(...countFields.map(([field,icon,singular,plural])=>{
+      const count=Math.max(0,Math.floor(Number(values[field])||0)),number=count.toLocaleString('es-AR');
+      const item=el('span','plate-stat-item');
+      item.title=number+' '+(count===1?singular:plural);
+      item.setAttribute('role','img');item.setAttribute('aria-label',item.title);
+      const value=el('span','',number);value.setAttribute('aria-hidden','true');
+      item.append(glyph(icon),value);return item;
+    }));
+  }
+  function counters(item,kind=item.kind){
+    const host=el('span','plate-stat-row');host.dataset.plateCount=countKey(item,kind);
+    fillCounters(host,item);return host;
+  }
+  function updateCounters(item,data){
+    for(const [field] of countFields)item[field]=Math.max(Number(item[field])||0,Number(data[field])||0);
+    const key=countKey(item);
+    for(const host of document.querySelectorAll('[data-plate-count]')){
+      if(host.dataset.plateCount===key)fillCounters(host,item);
+    }
+  }
   function plateSupport(item,dialog,getView){
     const aliasValue='salmos.store',support=el('section','plate-support515'),follow=el('a','','Seguir en Instagram');
     follow.href='https://www.instagram.com/salmos_store/';follow.target='_blank';follow.rel='noopener noreferrer';
@@ -53,10 +86,10 @@
     copy.focus();
   }
   async function open(item,{admin=false,viewId=item.viewId}={}){
-    const mediaType=String(item.mime_type||'image/png'),isVideo=mediaType.startsWith('video/'),isPdf=mediaType.includes('pdf'),d=modal(item.title||'Imagen de SALMOS'),image=el(isVideo?'video':isPdf?'iframe':'img','plate-full-image515'),actions=el('div','plate-actions515'),stats=el('p','plate-stats515'),status=el('p','plate-status515');image.src=item.url;if(isVideo){image.controls=true;image.playsInline=true;}if(isPdf)image.title=item.title||'Flyer';image.alt=item.reference||item.title||'Placa de SALMOS';stats.textContent=statText(item);status.setAttribute('role','status');
+    const mediaType=String(item.mime_type||'image/png'),isVideo=mediaType.startsWith('video/'),isPdf=mediaType.includes('pdf'),d=modal(item.title||'Imagen de SALMOS'),image=el(isVideo?'video':isPdf?'iframe':'img','plate-full-image515'),actions=el('div','plate-actions515'),stats=counters(item),status=el('p','plate-status515');image.src=item.url;if(isVideo){image.controls=true;image.playsInline=true;}if(isPdf)image.title=item.title||'Flyer';image.alt=item.reference||item.title||'Placa de SALMOS';stats.classList.add('plate-viewer-totals');status.setAttribute('role','status');
     const versions=[item,...(item.views||[])];let current=versions.find(v=>v.viewId===viewId)||item,file,fetchTurn=0;
     const support=plateSupport(item,d,()=>current!==item?current.viewId:undefined);
-    const record=async kind=>{if(admin)return;try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),event:crypto.randomUUID(),kind})});Object.assign(item,data);stats.textContent=statText(data);document.querySelectorAll('[data-plate-count="'+item.id+'"]').forEach(e=>e.textContent=statText(data));}catch{status.textContent='La imagen está disponible; el contador no pudo actualizarse.';}};
+    const record=async kind=>{if(admin)return;try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),event:crypto.randomUUID(),kind})});updateCounters(item,data);}catch{status.textContent='La imagen está disponible; el contador no pudo actualizarse.';}};
     const download=btn('Descargar',()=>{if(file){fileDownload(file);void record('download');}}),share=btn('Compartir',()=>{if(!file)return;if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){navigator.share({files:[file]}).then(()=>record('share')).catch(e=>{if(e.name!=='AbortError')status.textContent='No se pudo compartir la imagen.';});}else{window.open('https://wa.me/?text='+encodeURIComponent((item.reference||item.title||'Placa de SALMOS')+' '+new URL('/?'+(item.kind==='flyer'?'flyer=':'placa=')+item.id+(current!==item?'&vista='+encodeURIComponent(current.viewId):''),location.origin).href),'_blank','noopener');void record('share');}});download.disabled=share.disabled=true;actions.append(download,share);d.append(image,actions,stats,support,status);
     const gallery=el('div','plate-views519');
     if(versions.length>1){versions.forEach((v,index)=>{const b=btn('Vista '+(index+1),()=>void pick(v));const thumb=el('img');thumb.src=v.thumb||v.url;thumb.alt='';b.prepend(thumb);gallery.append(b);});image.after(gallery);}
@@ -64,7 +97,7 @@
       [...gallery.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(versions[i]===next)));
       try{const response=await fetch(next.url,{credentials:'include'});if(!response.ok)throw Error('No se pudo preparar la placa.');const blob=await response.blob();if(ticket!==fetchTurn||!d.open)return;file=new File([blob],(item.reference||item.title||'SALMOS').replace(/[<>:"/\\|?*]/g,'-')+(isVideo?'.mp4':isPdf?'.pdf':mediaType.includes('jpeg')?'.jpg':mediaType.includes('webp')?'.webp':'.png'),{type:mediaType});download.disabled=share.disabled=false;status.textContent='';}catch(e){if(ticket===fetchTurn)status.textContent=e.message;}}
     void pick(current);
-    if(!admin)try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/stats');stats.textContent=statText(data);}catch{}
+    if(!admin)try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/stats');if(d.open)updateCounters(item,data);}catch{}
     return d;
   }
   async function save(file,metadata,{api:request=api,media={},parent}={}){
@@ -83,23 +116,25 @@ form.append('file',file);form.append('title',metadata.title||metadata.reference|
   async function admin(host,{api:request=api,toast=()=>{},editPlate}={}){host.replaceChildren();const h=el('h2','','Placas'),hint=el('p','','Las placas guardadas se muestran en la tienda. Podés ocultarlas o cambiar su nombre acá.'),grid=el('div','plates-admin-grid515'),status=el('p');host.append(h,hint,status,grid);
     try{const data=await request('/api/admin/placas',{cache:'no-store'});for(const item of data.items||[]){const card=el('article'),image=el('img');image.src=item.thumb||item.url;image.alt=item.title;const title=el('input');title.value=item.title;title.setAttribute('aria-label','Nombre de la placa');const publish=el('input');publish.type='checkbox';publish.checked=!!Number(item.public);const label=el('label','','Mostrar en la tienda');label.prepend(publish);const views=[item,...(item.views||[])],select=el('select');views.forEach((v,i)=>select.add(new Option('Vista '+(i+1),String(i))));select.hidden=views.length<2;select.setAttribute('aria-label','Vista de '+item.title);
       select.onchange=()=>{const v=views[Number(select.value)];image.src=v.thumb||v.url;};
-      const view=btn('Ver',()=>open(item,{admin:true,viewId:views[Number(select.value)].viewId}));
-      const edit=btn('Editar placa',()=>{const v=views[Number(select.value)],recipe=v.composition||{},text=recipe.text||v.text||item.text;
+      const view=adminAction('eye','Ver placa',()=>open(item,{admin:true,viewId:views[Number(select.value)].viewId}));
+      const edit=adminAction('pen','Editar placa',()=>{const v=views[Number(select.value)],recipe=v.composition||{},text=recipe.text||v.text||item.text;
         if(!text){status.textContent='Falta el texto guardado de esta placa. Actualizá el Worker de SALMOS.';return;}
         editPlate(text,recipe.reference||item.reference,{composition:recipe,parent:item,onSaved:()=>{toast('Placa guardada','success');void admin(host,{api:request,toast,editPlate});}});});
-      edit.hidden=!editPlate;const commit=btn('Guardar',async()=>{commit.disabled=true;try{await request('/api/admin/placas/'+item.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.value,public:publish.checked})});toast('Placa guardada','success');}catch(e){status.textContent=e.message;}finally{commit.disabled=false;}}),remove=btn('Eliminar',async()=>{if(!confirm('¿Eliminar esta placa de la galería?'))return;try{await request('/api/admin/placas/'+item.id,{method:'DELETE'});card.remove();}catch(e){status.textContent=e.message;}});card.append(image,title,select,label,el('small','',statText(item)),view,edit,commit,remove);grid.append(card);}if(!grid.children.length)status.textContent='Todavía no guardaste placas.';}catch(e){status.textContent=e.message;}}
+      edit.hidden=!editPlate;const commit=adminAction('floppy-disk','Guardar placa',async()=>{commit.disabled=true;try{await request('/api/admin/placas/'+item.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:title.value,public:publish.checked})});toast('Placa guardada','success');}catch(e){status.textContent=e.message;}finally{commit.disabled=false;}}),remove=adminAction('trash-can','Eliminar placa',async()=>{if(!confirm('¿Eliminar esta placa de la galería?'))return;try{await request('/api/admin/placas/'+item.id,{method:'DELETE'});card.remove();}catch(e){status.textContent=e.message;}});const actions=el('div','plate-admin-actions');
+      remove.classList.add('plate-admin-remove');actions.append(view,edit,commit,remove);
+      card.append(image,title,select,label,counters(item),actions);grid.append(card);}if(!grid.children.length)status.textContent='Todavía no guardaste placas.';}catch(e){status.textContent=e.message;}}
   function thumbnail(item){
     const b=btn('',()=>open(item));b.className='plate-thumbnail515';b.setAttribute('aria-label',item.title||item.reference||'Abrir imagen');
     const mime=String(item.mime_type||'image/png');let image;
     if(mime.startsWith('video/')){image=el('video');image.src=item.url;image.muted=true;image.playsInline=true;image.preload='metadata';}
     else if(mime.includes('pdf'))image=el('span','plate-document515','Flyer · '+(item.title||'PDF'));
     else{image=el('img');image.src=item.thumb||item.url;image.alt=item.reference||item.title||'';image.loading='lazy';}
-    b.append(image);return b;
+    b.append(image,counters(item));return b;
   }
   async function publicGallery(){const host=document.getElementById('platesSection515');if(!host)return;const grid=host.querySelector('.plates-gallery515');const [plates,flyers]=await Promise.allSettled([api('/api/placas'),api('/api/flyers')]);const items=[...(plates.status==='fulfilled'?plates.value.items||[]:[]),...(flyers.status==='fulfilled'?flyers.value.items||[]:[]).map(f=>({...f,kind:'flyer',counterId:'flyer-'+f.id}))];host.hidden=!items.length;grid.replaceChildren();for(const item of items)grid.append(thumbnail(item));
     const collection=host.querySelector('[data-plates-collection]');
     if(collection)collection.onclick=()=>{const d=modal('Apoya SALMOS compartiendo'),all=el('div','plates-gallery515 plates-collection517');for(const item of items)all.append(thumbnail(item));d.append(all);};
     const query=new URL(location.href).searchParams,selected=items.find(item=>item.kind==='flyer'?String(item.id)===query.get('flyer'):String(item.id)===query.get('placa'));if(selected){host.scrollIntoView({block:'center'});void open(selected,{viewId:query.get('vista')||selected.viewId});}}
 
-  window.SalmosPlacas={save,admin,open,publicGallery,statText};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',publicGallery);else void publicGallery();
+  window.SalmosPlacas={save,admin,open,publicGallery,counters};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',publicGallery);else void publicGallery();
 })();

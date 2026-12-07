@@ -36,7 +36,7 @@
     const dialog=button.closest('dialog[open]');if(dialog)dialog.addEventListener('close',()=>{if(active===picker){picker.hide();picker.destroyAndRemove();active=null;}},{once:true});
     return picker;
   }
-  const basics={'Negro':'#151515','Blanco':'#f7f5ef','Crudo':'#eee2cf','Crema':'#f5ead3','Beige':'#d4bd9b','Gris':'#9da0a5','Azul marino':'#18233d','Azul':'#2454ae','Celeste':'#86cbea','Rojo':'#c63b46','Bordó':'#722632','Verde':'#3b824d','Rosa':'#f29bbc','Marrón':'#79513c','Amarillo':'#e4bc32','Fucsia':'#d84691'};
+  const basics={'Negro':'#151515','Blanco':'#f7f5ef','Crudo':'#eee2cf','Crema':'#f5ead3','Beige':'#d4bd9b','Gris':'#9da0a5','Azul marino':'#18233d','Azul':'#2454ae','Celeste':'#86cbea','Turquesa':'#159eba','Rojo':'#c63b46','Bordó':'#722632','Verde':'#3b824d','Rosa':'#f29bbc','Marrón':'#79513c','Amarillo':'#e4bc32','Fucsia':'#d84691'};
   let custom=[];
   const catalog=()=>Object.entries({...basics,...Object.fromEntries(custom.map(x=>[x.name,x.color]))}).map(([name,color])=>({name,color}));
   function setCatalog(raw){if(typeof raw==='string')try{raw=JSON.parse(raw)}catch{raw=[]}custom=Array.isArray(raw)?raw.filter(x=>typeof x?.name==='string'&&x.name.trim()&&normalize(x.color)).map(x=>({name:x.name.trim().slice(0,80),color:normalize(x.color)})):[];}
