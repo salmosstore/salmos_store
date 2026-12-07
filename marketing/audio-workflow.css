@@ -126,3 +126,12 @@
 .production-icon-action[aria-expanded=false] > .fa-sort-up { transform:rotate(180deg); }
 .audio-production .production-layer-actions .production-icon-action { padding:0; }
 .production-layer-actions .production-layer-delete { margin-inline-start:auto; }
+
+.production-refrain-controls,.production-refrain-markers { display:flex; align-items:end; flex-wrap:wrap; gap:7px; }
+.production-refrain-controls { margin-top:8px; align-items:center; }
+.production-refrain-controls label { display:grid; gap:4px; flex:0 1 240px; min-width:170px; }
+.production-refrain-controls button { align-self:end; }
+.production-refrain-controls output { align-self:end; padding:7px 0; }
+.production-refrain-markers { margin:4px 0 8px; }
+.production-refrain-controls[hidden],.production-refrain-markers[hidden],.production-refrain-controls button[hidden] { display:none; }
+.production-heard-lyrics { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }

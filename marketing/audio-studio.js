@@ -5,10 +5,10 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.26';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.28';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
-  const songApiVersion=20,productionVersion=27;
+  const songApiVersion=20,productionVersion=28;
   const connectionAttempts=2;
   const lyricWords=text=>(text||'').replace(/\[[^\]\n]*\]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
   const trackLyrics=track=>track.request?.lyrics??track.lyrics??'';
@@ -52,7 +52,7 @@
   function generationState(data,{instrumental=false,recordedVoice=false,lyrics='',needsLyrics=false,working=false}={}){
     if(working)return {help:'Preparando tu canción…'};
     if(!data)return {download:true,help:'Después abrilo desde Descargas y dejá su ventana abierta.'};
-    if(!(data.songApi>=songApiVersion))return {download:true,help:'Hay un iniciador anterior abierto. Cerralo y abrí la versión actualizada.'};
+    if(!(data.songApi>=productionVersion))return {download:true,help:'Hay un iniciador anterior abierto. Cerralo y abrí la versión actualizada.'};
     if(data.setup?.state!=='ready')return {help:data.setup?.message||'Esperando a que el iniciador indique SALMOS listo…'};
     if(!data.installed)return {help:'El iniciador está abierto. Falta ACE-Step para generar canciones.'};
     if(data.missingCheckpoints?.length)return {help:'Faltan modelos de ACE-Step · '+data.missingCheckpoints.join(', ')};
@@ -216,11 +216,6 @@
     }
   }
 
-  function revealSong(host,id){
-    const row=host.querySelector('[data-song-id="'+CSS.escape(id)+'"]');
-    if(row?.getClientRects().length)row.scrollIntoView({block:'nearest'});
-  }
-
   function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,classify,discard,empty,busy=false}){
     const expanded=new Set([...host.querySelectorAll('.song-group:has(details[open])')].map(group=>group.dataset.songGroup));
     const fragment=document.createDocumentFragment();
@@ -308,6 +303,7 @@
   function lyricsCheckText(check){
     if(check?.status==='match')return 'El reconocimiento local detectó las palabras de la letra.';
     if(check?.status==='review'){
+      if(check.recognizedWords===0)return 'En esta toma no se reconocieron palabras cantadas.';
       if(check.missingBeginning)return 'Revisá el comienzo: el reconocimiento no detectó «'+check.openingWords+'».';
       if(check.missing?.includes('dios'))return 'Revisá la pronunciación. El reconocimiento no detectó «Dios».';
       if(check.missingEnding)return 'Revisá el final. El reconocimiento encontró diferencias en la última parte.';
@@ -443,7 +439,7 @@
           if(verdict==='review'){
             const heard=check.heard?.trim();
             const quote=heard?' El reconocimiento oyó «'+heard.slice(0,160)+(heard.length>160?'…':'')+'».':'';
-            finish('La toma quedó en Mis audios para revisión. Se detectaron diferencias con tu letra.'+quote,'notice',data);
+            finish('Esta toma tiene diferencias con tu letra.'+quote,'notice',data);
           }else if(verdict==='unchecked'){
             finish('La toma está disponible. '+lyricsCheckText(check),'notice',data);
           }else{
@@ -683,7 +679,7 @@
         if(editorRun)await editorRun.complete(track);
         else showView('gallery');
         await library();
-        if(visible&&!editorRun)revealSong(find('library'),track.id);
+        if(visible&&!editorRun)await editTrack(track,{production:true});
         refreshSongs().catch(()=>{});
       }});
     async function request(path,options={},timeout){
@@ -1031,7 +1027,7 @@
       await refreshSongs({updated:metadata}).catch(()=>{});
       say(name===t.name?'Audio guardado.':'Nombre guardado.','success');
     }
-    async function editTrack(track,{reel,onApply,onSavedOriginal,trim,voice=false,onVariant,onMarketing:backToMarketing}={}){
+    async function editTrack(track,{reel,onApply,onSavedOriginal,trim,voice=false,production=false,onVariant,onMarketing:backToMarketing}={}){
       pause();
       if(active?.id!==track.id||!active.blob)await loadTrack(track);
       const source={...active,...track,blob:active.blob};
@@ -1072,7 +1068,7 @@
       const related=[...libraryEntries.values()].filter(t=>(t.request?.trialGroup||t.request?.uploadRootId||t.id)===group);
       const nextTrialIndex=Math.max(0,...related.map(t=>Number(t.request?.trialIndex)||(!t.uploadKind&&!t.request?.voiceOnly&&!t.request?.uploadRootId?1:0)))+1;
       async function discardProductions(){productionCancelled=true;await Promise.allSettled([...productionJobs].map(id=>api('/production/discard/'+id,{method:'POST'},15000)));productionJobs.clear();void initiator.check();}
-      async function produce({mode,blob,style,instrument,bpm,events,variant=0,report}){
+      async function produce({mode,blob,style,instrument,bpm,events,variant=0,refrain,refrainStart,report}){
         productionCancelled=false;
         const status=await connect();
         if(!(status.songApi>=productionVersion)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
@@ -1080,6 +1076,10 @@
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
         const query=new URLSearchParams({id,mode,style,variant:String(variant),caption:(genres[style]?.[1]||'Pop rock with electric rhythm guitar, bass guitar and acoustic drum kit')+'. Instrumental accompaniment of the source recording. Keep its tempo, rhythm and phrase timing. No singing, no spoken words, no added vocal effects.',...(instrument?{instrument}:{}),...(bpm?{bpm:String(bpm)}:{}),...(events?{events:JSON.stringify(events)}:{})});
+        if(mode==='auto'&&style==='rock'){
+          if(refrain)query.set('refrain',refrain);
+          if(Number.isFinite(refrainStart))query.set('refrainStart',String(refrainStart));
+        }
         const connectionPending='La conexión local se interrumpió. Consultando el mismo pedido…';
         let result,confirmed=false,misses=0;
         try{
@@ -1122,7 +1122,7 @@
         const entry=libraryEntries.get(id)||await dbAction('assets','readonly',store=>store.get(id));
         if(entry)await discardTrack(entry);
       }
-      await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
+      await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,production,
         hasUploadedSource:uploadRoots([...libraryEntries.values(),source]).has(String(source.id)),
         trialGroup:group,nextTrialIndex,
         productionReadiness(){const data=initiator.data,updated=data?.songApi>=productionVersion,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
@@ -1450,6 +1450,6 @@
   }
   window.SalmosAudioStudio={install,createSongJob,isConnectionError,songTiming,songTimingError,songTimingText,durationText,
     maxSongDuration,monitorInitiator,generationBar,generationState,createSongFilter,renderSongGallery,
-    songName,uploadRoots,syncSongPlayback,revealSong,openSongDownload,createTrackReader,lyricsCheckText,versionSettings,prepareReference,
+    songName,uploadRoots,syncSongPlayback,openSongDownload,createTrackReader,lyricsCheckText,versionSettings,prepareReference,
     localAudioUnavailable,jobOffline,launcherFile};
 })();

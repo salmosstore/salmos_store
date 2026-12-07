@@ -2569,11 +2569,11 @@
         else progress.removeAttribute('value');
         syncReelGenerate();
       },
-      completed(track){
+      async completed(track){
         aiTracks19=[track,...aiTracks19.filter(item=>item.id!==track.id)];
         aiSongFilter.set('all');
         renderAiTracks19();
-        if(visible)audio.revealSong($('#aiMusicTracks19'),track.id);
+        if(visible)await editReelSong(track);
       }});
     syncReelGenerate=()=>{
       const composing=select.value==='ai19',settings=aiSettings19(),working=sending||!!song.id;
@@ -2731,7 +2731,7 @@
     dance:['Dance pop','Electronic dance pop, bright synth hooks, steady four-on-the-floor beat, sidechained bass and a soaring chorus',124],
     rnb:['R&B','Contemporary R&B, intimate melodic vocals, electric piano, silky harmony, deep bass and laid-back electronic drums',85],
     funk:['Funk','Funk pop, syncopated electric bass, crisp tight drums, muted electric guitar and brass accents',109],
-    rock:['Pop rock','Melodic pop rock with electric guitars, acoustic kit backbeat, active bass and an open singalong chorus',118],
+    rock:['Pop rock','Upbeat rock band in 4/4. Short palm-muted electric chords in the verse, live snare backbeat on 2 and 4, driving eighth-note picked bass. Snare and tom build into a big chorus with double-tracked overdriven power chords and crash cymbals',148],
     gospel:['Gospel','Contemporary gospel, piano and organ, responsive ensemble harmonies, bass and live drums',89],
     worship:['Adoración','Contemporary worship, gentle piano, atmospheric guitars and pads, light live drums with a gradual lift',74],
     ballad:['Balada pop','Intimate pop ballad, piano and soft acoustic textures, spacious brushed drums and gentle sustained strings',76],
@@ -2744,7 +2744,7 @@
     lofi:['Lo-fi','Laid-back lo-fi hip hop with a dusty drum groove, softened electric piano and warm rounded bass',80]
   };
   const musicMoods20={joyful:['Alegre','Joyful and uplifting, bright melodies, confident celebratory delivery'],dynamic:['Dinámico','Dynamic and energetic, punchy rhythmic accents, driving groove'],soft:['Suave','Soft and warm, relaxed gentle delivery, intimate texture'],spiritual:['Espiritual','Spiritual and hopeful, emotive and peaceful, uplifting atmosphere']};
-  const musicRhythms20={style:['Según estilo',null],slow:['Suave',80],medium:['Medio',108],fast:['Rápido',132]};
+  const musicRhythms20={style:['Según estilo',null],slow:['Suave',80],medium:['Medio',108],fast:['Rápido',132],veryfast:['Muy rápido',155]};
   const musicInstruments20={piano:['Piano','bright piano chords'],bass:['Bajo','warm groovy bass'],drums:['Batería','punchy drums and crisp claps'],percussion:['Percusión','lively percussion'],acoustic:['Guitarra acústica','acoustic guitar'],electric:['Guitarra eléctrica','electric guitar'],synth:['Sintetizadores','melodic synthesizers'],pads:['Pads','ethereal pads'],strings:['Cuerdas','expressive strings'],claps:['Palmas','handclaps']};
   function aiSettings19(){
     const panel=$('#aiMusic19'),style=panel.querySelector('[data-ai-style19].active')?.dataset.aiStyle19||'house';

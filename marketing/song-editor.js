@@ -4,7 +4,7 @@
   const U=window.SalmosAudioUI,{node,button,stepper,uid,clamp}=U;
   async function open(options){
     const r=options.track.request||{},uploaded=!!(options.track.uploadKind||r.uploadRootId||r.origin==='uploaded');
-    if(options.reel||r.productionProject||r.recordedVoice||!uploaded&&!r.voiceOnly)return window.SalmosMusicProduction.open({...options,cleanInput:r.voiceOnly&&!r.recordedVoice?{blob:options.blob}:undefined});
+    if(options.production||options.reel||r.productionProject||r.recordedVoice||!uploaded&&!r.voiceOnly)return window.SalmosMusicProduction.open({...options,cleanInput:r.voiceOnly&&!r.recordedVoice?{blob:options.blob}:undefined});
     return cleanup(options);
   }
   async function cleanup(options){
@@ -48,7 +48,7 @@
       else if(!savedClean||cleanChanged)savedClean=await options.onSaveVoice({...clean,id:savedClean?.id,name:label,lyrics:lyric.value});else if(savedClean.name!==label&&options.onRenameAudio){await options.onRenameAudio(savedClean,label);savedClean.name=label;}cleanChanged=false;ui.message('Audio limpio guardado. El original sigue disponible.');
       }catch(error){ui.message(error.message);}finally{busy=false;updateGate();}}
     function downloadSelected(){player.stop();const asset=assets.get(source==='clean'?cleanId:originalId);options.onDownload({name:name()+(source==='clean'?' · Audio limpio':' · Original'),blob:asset.blob});}
-    async function advance(useOriginal){if(busy||!useOriginal&&!clean)return;closed=true;player.dispose();dialog.close();await options.onClearDraft?.();return window.SalmosMusicProduction.open({...options,track:{...track,name:name()},lyrics:lyric.value,cleanInput:useOriginal?{blob:raw}:clean,originalBlob:raw,onCleanup:()=>cleanup({...options,cleanInput:clean,lyrics:lyric.value})});}
+    async function advance(useOriginal){if(busy||!useOriginal&&!clean)return;closed=true;player.dispose();dialog.close();await options.onClearDraft?.();return window.SalmosMusicProduction.open({...options,track:{...track,name:name()},lyrics:lyric.value,cleanInput:useOriginal?{blob:raw,unprocessed:true}:clean,originalBlob:raw,onCleanup:()=>cleanup({...options,cleanInput:clean,lyrics:lyric.value})});}
     function leave(marketing){if(busy)return;if(cleanChanged&&!confirm('¿Salir sin guardar la nueva limpieza? El original se conserva.'))return;closed=true;player.dispose();dialog.close();if(marketing)options.onMarketing?.();}
     dialog.oncancel=event=>{event.preventDefault();leave(false);};dialog.onclose=()=>{closed=true;player.dispose();stopWatching?.();resize.disconnect();dialog.remove();};
     const stopWatching=options.watchVoice?.(updateGate),resize=new ResizeObserver(paint);ui.show();resize.observe(wave);choose(source);updateGate();return {dialog,get project(){return project;},get assets(){return assets;}};

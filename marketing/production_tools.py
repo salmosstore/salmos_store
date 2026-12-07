@@ -272,9 +272,13 @@ def render_project(project, folder, output):
                            f"adelay={round(clip['start']*1000)}:all=1[{label}]")
             channels.append('[' + label + ']')
     if channels:
+        arrangement=project.get('arrangement') or {}
+        rock=isinstance(arrangement,dict) and arrangement.get('kind')=='pop-rock'
+        tone='acompressor=threshold=.30:ratio=1.65:attack=19:release=128:knee=2.5,volume=1.5dB,' if rock else ''
+        ceiling=.83 if rock else .98
         filters.append(''.join(channels) + f'amix=inputs={len(channels)}:duration=longest:dropout_transition=0:normalize=0,'
                        f"apad,atrim=duration={project['duration']:.9f},{atempo(project.get('speed',1))},"
-                       f"volume={project.get('volume',1):.9f},alimiter=level_in=1:level_out=1:limit=.98:level=0:latency=1,"
+                       f"{tone}volume={project.get('volume',1):.9f},alimiter=level_in=1:level_out=1:limit={ceiling}:level=0:latency=1,"
                        f"apad,atrim=end_sample={round(RATE*project['duration']/project.get('speed',1))}[out]")
         graph = folder / 'mezcla-filtros.txt';graph.write_text(';\n'.join(filters),encoding='utf-8')
         ffmpeg(ffmpeg_path(), *args, '-filter_complex_script', graph, '-map', '[out]',

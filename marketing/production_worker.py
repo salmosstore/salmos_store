@@ -132,6 +132,21 @@ def generate_ace_layers(request,folder,source,actual,report,automatic=False):
     return layers,None
 
 
+def read_refrain_timing(request, source, report):
+    cache = request.get('transcriptionCache')
+    if not cache or not Path(cache).is_dir() or not request.get('editorPython'):
+        return []
+    report('Buscando las entradas del estribillo en tu voz…', .08)
+    try:
+        result = subprocess.run([request['editorPython'], str(Path(__file__).with_name('pop_rock.py')),
+                                 '--transcribe', str(source), cache, request.get('refrain', '')],
+                                capture_output=True, text=True, encoding='utf-8', check=True, timeout=105)
+        return json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print('Transcripción local no disponible para esta propuesta:', error, flush=True)
+        return []
+
+
 def run(folder):
     folder=Path(folder);request=json.loads((folder/'production-request.json').read_text(encoding='utf-8'))
     def finish(value):
@@ -150,10 +165,11 @@ def run(folder):
     try:
         source=folder/'input.wav';mode=request['mode'];actual=duration(source)
         tempo_estimated=False
+        arrangement=None
         from accompaniment import STYLES, render_sampled_layers
         automatic_backing=mode=='auto' and request.get('style') in STYLES
         if mode=='auto':
-            mode='backing' if automatic_backing and not gpu_for_automatic_ace(request.get('aceRoot')) else 'generate'
+            mode='backing' if automatic_backing and (request.get('style')=='rock' or not gpu_for_automatic_ace(request.get('aceRoot'))) else 'generate'
         if mode=='generate':
             try:
                 layers,failure=generate_ace_layers(request,folder,source,actual,report,automatic=automatic_backing)
@@ -172,8 +188,16 @@ def run(folder):
             detail=follow_layer(source,folder/filename,request['instrument'],Path(__file__).with_name('instrumentos.zip'),request.get('bpm'),request.get('key'),request.get('events'))
             layers=[{**detail,'file':filename,'key':'follow','name':request.get('name','Instrumento añadido')}]
         elif mode=='backing':
-            layers,request['bpm'],tempo_estimated=render_sampled_layers(
-                source,folder,Path(__file__).with_name('instrumentos.zip'),ffmpeg_path(),request['style'],report,request.get('variant',0))
+            instruments=Path(__file__).with_name('instrumentos.zip')
+            if request.get('style')=='rock':
+                from pop_rock import render_pop_rock
+                words=read_refrain_timing(request,source,report)
+                layers,request['bpm'],tempo_estimated,arrangement=render_pop_rock(
+                    source,folder,instruments,ffmpeg_path(),report,request.get('variant',0),words,
+                    request.get('refrain',''),request.get('refrainStart'),request.get('bpm'))
+            else:
+                layers,request['bpm'],tempo_estimated=render_sampled_layers(
+                    source,folder,instruments,ffmpeg_path(),request['style'],report,request.get('variant',0))
         elif mode=='split':
             layers=split_layers(source,folder,request['models'],report)
             if not layers:raise RuntimeError('No se distinguieron instrumentos en el resultado. Tu audio se conservó.')
@@ -181,6 +205,8 @@ def run(folder):
             for layer in layers:layer['duration']=actual
         manifest={'format':'SALMOS_PRODUCTION_LAYERS','version':1,'style':request.get('style',''),
                   'duration':actual,'layers':layers,'mode':mode,'bpm':request.get('bpm'),'tempoEstimated':tempo_estimated}
+        if arrangement:
+            manifest['arrangement']=arrangement
         (folder/'layers.json').write_text(json.dumps(manifest,ensure_ascii=False),encoding='utf-8')
         finish({'state':'done','message':'Propuesta lista en capas. Todavía no está guardada como prueba.','progress':1,'manifest':manifest})
     except Exception as error:

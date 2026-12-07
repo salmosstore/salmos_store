@@ -2,6 +2,7 @@
 from __future__ import annotations
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -64,6 +65,7 @@ def start(ctx, handler):
     query=urllib.parse.parse_qs(urllib.parse.urlsplit(handler.path).query)
     mode=query.get('mode',['generate'])[0]
     if mode not in ('auto','generate','backing','split','follow'):raise ValueError('Elegí una operación de producción.')
+    style=query.get('style',['rock'])[0][:32]
     identifier=query.get('id',[uuid.uuid4().hex])[0]
     folder=draft_folder(ctx,identifier)
     with ctx.LOCK,LOCK:
@@ -71,7 +73,7 @@ def start(ctx, handler):
         if folder.is_dir():return status(ctx,identifier)
         if ctx.busy() or ctx.VOICE_LOCK.locked():raise RuntimeError('Esperá a que termine el otro pedido de audio.')
         if not prepared(ctx.DATA):raise RuntimeError('Abrí el iniciador actualizado para preparar las capas de producción.')
-        root=ctx.ace_root() if mode in ('auto','generate') else None
+        root=ctx.ace_root() if mode=='generate' or mode=='auto' and style!='rock' else None
         if mode=='generate' and not root:raise RuntimeError('No se encontró ACE-Step para generar la propuesta.')
         if root:
             external_busy=ctx.external_engine_busy()
@@ -83,15 +85,24 @@ def start(ctx, handler):
         try:
             source=folder/'input.wav'
             ctx.read_wav_upload(handler,source,ctx.MAX_REFERENCE_BYTES)
-            ctx.pcm_duration(source,minimum=.1)
+            duration=ctx.pcm_duration(source,minimum=.1)
             bpm=float(query['bpm'][0]) if query.get('bpm') else None
             if bpm is not None and not 30<=bpm<=240:raise ValueError('Revisá el ritmo.')
-            request={'mode':mode,'style':query.get('style',['rock'])[0][:32],
+            request={'mode':mode,'style':style,
                      'caption':query.get('caption',['Pop rock, electric rhythm guitars, acoustic drum kit, clear steady backbeat, bass guitar'])[0][:1200],
                      'bpm':round(bpm) if bpm is not None else None,'models':str(model_directory(ctx.DATA)),
                      'aceRoot':str(root) if root else '', 'instrument':query.get('instrument',['kick'])[0],
                      'name':query.get('name',['Instrumento añadido'])[0][:100],
                      'variant':max(0,int(query.get('variant',['0'])[0]))%8}
+            if style=='rock' and mode in ('auto','backing'):
+                request['refrain']=query.get('refrain',[''])[0].strip()[:160]
+                if query.get('refrainStart'):
+                    mark=float(query['refrainStart'][0])
+                    if not math.isfinite(mark) or not 0<=mark<duration:
+                        raise ValueError('Marcá el estribillo dentro de la voz limpia.')
+                    request['refrainStart']=mark
+                request['editorPython']=sys.executable
+                request['transcriptionCache']=str(ctx.DATA.parent/'modelos-transcripcion')
             if query.get('events'):
                 events=json.loads(query['events'][0])
                 if not isinstance(events,list) or len(events)>4000 or any(type(at) not in (int,float) or not 0<=at<=600 for at in events):raise ValueError('Revisá los tiempos de la capa de referencia.')

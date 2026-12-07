@@ -1,6 +1,7 @@
 """One ACE-Step generation per process with a low-memory model loader."""
 from __future__ import annotations
 from functools import wraps
+from difflib import SequenceMatcher
 from hashlib import sha256
 from importlib import metadata
 from math import ceil
@@ -18,7 +19,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 27
+SONG_API = 28
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -176,15 +177,33 @@ def minimum_lyric_duration(lyrics, bpm):
 
 
 def song_lyrics(request):
-    return '[Instrumental]' if request['instrumental'] else request['lyrics']
+    if request['instrumental']:
+        return '[Instrumental]'
+    labels={'estrofa':'Verse','verso':'Verse','pre coro':'Pre-Chorus','precoro':'Pre-Chorus',
+            'estribillo':'Chorus','coro':'Chorus','puente':'Bridge','salida':'Outro'}
+    def section(match):
+        name=match[1].strip().casefold().replace('-',' ')
+        tag=labels.get(name)
+        return '['+tag+(match[2] or '')+']' if tag else match[0]
+    return re.sub(r'^\[([^\d\]\n]+?)(\s+\d+)?\][ \t]*$',section,request['lyrics'],flags=re.M)
 
 
 def song_caption(request):
     caption = request['caption']
+    bpm=request.get('bpm')
+    if request.get('style')=='rock' and not request.get('reference'):
+        pace=f'{bpm or 148} BPM quarter-note pulse in 4/4.'
+        caption+=(' '+pace+' Driving straight eighths. Snare on beats 2 and 4 throughout. Short muted electric guitar chords '
+                  'in the verse. Drums fill into a big chorus with wide overdriven rhythm guitars and a crash on the downbeat. '
+                  'Electric bass locks to the kick. Keep the same upbeat tempo through every section.')
     if request['instrumental']:
         return caption + ' Instrumental only, no vocals.'
     vocal = {'male': 'Solo male lead vocal.', 'female': 'Solo female lead vocal.', 'auto': 'Solo lead vocal.'}
-    return caption + ' ' + vocal[request['voice']] + ' Clear natural Spanish pronunciation. Vocals begin immediately.'
+    return (caption+' '+vocal[request['voice']]+' Clean, steady, mid-register singing with clear Spanish diction. '
+            'Sing the submitted lyrics exactly in their supplied order, one syllable per note when possible. '
+            'Keep sustained vowels short and preserve the words and repeats. Vocals start with the first lyric. '
+            'No wordless moans, shouts, screams, improvised runs, ad-libs, spoken lines, added lyrics or crowd chanting. '
+            'Let the instruments deliver the big chorus lift.')
 
 
 def extend_reference(path, duration):
@@ -237,7 +256,6 @@ def measure_audio(source):
 TAKE_ERRORS = {
     'short_audio': 'El motor devolvió menos audio que la duración pedida. La toma quedó descartada.',
     'silent_audio': 'El motor devolvió tramos largos de silencio. La toma quedó descartada.',
-    'no_lyrics_heard': 'La toma quedó sin palabras cantadas reconocibles y se descartó.',
     'lyrics_mismatch': 'El motor cantó muy poco de la letra pedida. La toma quedó descartada.',
 }
 
@@ -250,6 +268,26 @@ def audio_problem(quality, requested):
     if quality['audibleSeconds'] < max(2.5, duration * .52) or quality['longestGap'] > gap_limit:
         return 'silent_audio'
     return None
+
+
+def tighten_lyric_review(check, lyrics):
+    if check.get('status')=='unchecked' or not lyrics.strip():
+        return check
+    def tokens(text):
+        plain=LYRIC_TAG.sub('',unicodedata.normalize('NFKD',text.casefold()))
+        return LYRIC_WORD.findall(''.join(c for c in plain if not unicodedata.combining(c)))
+    expected=tokens(lyrics);heard=tokens(check.get('heard') or '')
+    if not expected:
+        return check
+    if heard:
+        match=SequenceMatcher(None,expected,heard,autojunk=False)
+        matched=sum(block.size for block in match.get_matching_blocks())
+        if matched!=len(expected) or matched!=len(heard):
+            return {**check,'status':'review','expectedWords':len(expected),'recognizedWords':len(heard),
+                    'matchedWords':matched}
+    elif check.get('recognizedWords')==0:
+        return {**check,'status':'review'}
+    return check
 
 
 def verify_lyrics(source, folder, duration):
@@ -356,9 +394,7 @@ def run(root, folder):
                   'inference_steps':plan['inference_steps'],'guidance_scale':plan['guidance_scale'],'shift':plan['shift'],'infer_method':'ode',
                   'thinking': False, 'use_cot_metas': False, 'use_cot_caption': False,
                   'use_cot_lyrics': False, 'use_cot_language': False, 'seed': seed}
-        # Preserve the original text-to-song defaults. Tempo is explicit for a backing
-        # or a source-conditioned cover, where it belongs to an existing performance.
-        if instrumental or task:
+        if request.get('bpm'):
             inputs['bpm'] = request.get('bpm')
         if sys.platform=='win32' and request.get('productionInstrumental'):
             from stable_vae515 import install_cpu_vae
@@ -407,11 +443,7 @@ def run(root, folder):
             shutil.copyfile(source, folder / 'cancion.wav')
             if not instrumental:
                 status('running', 'Revisando la letra de la toma generada…', .97)
-                check = verify_lyrics(source, folder, duration)
-                if check.get('status') == 'review' and check.get('recognizedWords') == 0:
-                    status('error', 'No se detectaron palabras cantadas en la toma. No se agregó a tus canciones.',
-                           errorCode='no_lyrics_heard', lyricsCheck=check)
-                    return 1
+                check = tighten_lyric_review(verify_lyrics(source,folder,duration),request['lyrics'])
         status('done', 'Versión con tu voz lista.' if recorded_voice else 'Canción lista.',
                1, duration=duration, lyricsCheck=check)
     except Exception as exc:
