@@ -19,7 +19,7 @@ from pathlib import Path
 
 CHECKPOINT_READER_VERSION = '0.8.0'
 REQUIRED_CHECKPOINTS = ('acestep-v15-turbo', 'vae', 'Qwen3-Embedding-0.6B')
-SONG_API = 28
+SONG_API = 29
 MODEL = 'acestep-v15-turbo'
 MAX_SONG_DURATION = 600
 
@@ -284,7 +284,7 @@ def tighten_lyric_review(check, lyrics):
         matched=sum(block.size for block in match.get_matching_blocks())
         if matched!=len(expected) or matched!=len(heard):
             return {**check,'status':'review','expectedWords':len(expected),'recognizedWords':len(heard),
-                    'matchedWords':matched}
+                    'matchedWords':matched,'missing':sorted(set(expected)-set(heard))}
     elif check.get('recognizedWords')==0:
         return {**check,'status':'review'}
     return check

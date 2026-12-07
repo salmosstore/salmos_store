@@ -85,7 +85,7 @@ def duration(path):
     return h * 3600 + m * 60 + s
 
 
-def split_layers(source, folder, models, report=lambda message, progress: None):
+def split_layers(source, folder, models, report=lambda message, progress: None, *, preserve_mix=False):
     """Real AI source separation, not duplicate copies of a mixed song."""
     import numpy as np
     import soundfile as sf
@@ -115,15 +115,21 @@ def split_layers(source, folder, models, report=lambda message, progress: None):
         parts['other'] = parts.get('other', np.zeros_like(values)) + parts.pop('piano')
     names = {'drums': 'Batería', 'bass': 'Bajo', 'guitar': 'Guitarra',
              'other': 'Teclados y otros instrumentos', 'vocals': 'Voz de la canción'}
-    layers = []
     total_rms = float(np.sqrt(np.mean(values ** 2)))
-    for index, key in enumerate(['vocals', 'drums', 'bass', 'guitar', 'other']):
-        if key not in parts:
-            continue
-        audio = parts[key]
+    floor = max(.0004, total_rms * .02)
+    audible = {key: parts[key] for key in names if key in parts and
+               (key == 'vocals' or float(np.sqrt(np.mean(parts[key] ** 2))) >= floor)}
+    if preserve_mix:
+        # Keep the original balance when a separated song is reassembled.
+        residual = values.copy()
+        for key, audio in audible.items():
+            if key != 'other':
+                residual -= audio
+        audible['other'] = residual
+
+    layers = []
+    for key, audio in audible.items():
         level = float(np.sqrt(np.mean(audio ** 2)))
-        if key != 'vocals' and level < max(.0004, total_rms * .02):
-            continue
         filename = key + '.flac'
         sf.write(folder / filename, audio, RATE, subtype='PCM_24', format='FLAC')
         layers.append({'key': key, 'name': names[key], 'file': filename,
@@ -227,7 +233,10 @@ def validate_project(project, folder):
             finite(clip.get('start'), 0, 600, 'el comienzo de una franja')
             a = finite(clip.get('in'), 0, 601, 'el comienzo del fragmento original')
             b = finite(clip.get('out'), .001, 601, 'el final del fragmento original')
-            if b <= a or b > sources[layer['sourceId']]['duration'] + .03:
+            source_id = clip.get('sourceId', layer['sourceId'])
+            if not isinstance(source_id, str) or source_id not in sources:
+                raise ValueError('Falta el audio de una frase.')
+            if b <= a or b > sources[source_id]['duration'] + .03:
                 raise ValueError('Una franja sale del audio de su capa.')
             finite(clip.get('rate', 1), .25, 3, 'la velocidad de una franja')
             finite(clip.get('volume', 1), 0, 2, 'el volumen de una franja')
@@ -251,21 +260,20 @@ def render_project(project, folder, output):
     validate_project(project, folder)
     folder = Path(folder);filters = [];args = [];inputs = {};channels = []
     for layer in project['layers']:
-        source_id = layer['sourceId']
-        if source_id not in inputs:
-            inputs[source_id] = len(inputs)
-            args += ['-i', str(folder / project['sources'][source_id]['file'])]
-    for layer in project['layers']:
         if layer.get('muted'):
             continue
         for clip in layer.get('clips', []):
             if clip.get('muted') or clip.get('volume', 1) == 0:
                 continue
+            source_id = clip.get('sourceId', layer['sourceId'])
+            if source_id not in inputs:
+                inputs[source_id] = len(inputs)
+                args += ['-i', str(folder / project['sources'][source_id]['file'])]
             index = len(channels);label = 'c' + str(index)
             speed = layer.get('rate', 1) * clip.get('rate', 1)
             seconds = (clip['out'] - clip['in']) / speed
             gain = layer.get('volume', 1) * clip.get('volume', 1)
-            filters.append(f"[{inputs[layer['sourceId']]}:a]atrim=start={clip['in']:.9f}:end={clip['out']:.9f},"
+            filters.append(f"[{inputs[source_id]}:a]atrim=start={clip['in']:.9f}:end={clip['out']:.9f},"
                            f"asetpts=PTS-STARTPTS,{atempo(speed)},volume={gain:.9f},"
                            f"afade=t=in:d={min(.008, seconds/4):.6f},"
                            f"afade=t=out:st={max(0,seconds-.008):.6f}:d={min(.008,seconds/4):.6f},"

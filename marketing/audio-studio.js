@@ -5,13 +5,15 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.28';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.29';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
-  const songApiVersion=20,productionVersion=28;
+  const songApiVersion=20,productionVersion=29;
   const connectionAttempts=2;
   const lyricWords=text=>(text||'').replace(/\[[^\]\n]*\]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
   const trackLyrics=track=>track.request?.lyrics??track.lyrics??'';
+  const originalTrackLyrics=track=>track.request?.originalLyrics||track.originalLyrics||trackLyrics(track);
+  const recognizedLyrics=track=>track.request?.recognizedLyrics??track.lyricsCheck?.heard??'';
   const lyricKey=lyrics=>lyricWords(lyrics.normalize('NFC')).join(' ').toLocaleLowerCase('es');
   const canUseBeat=track=>!track.request?.voiceOnly&&track.uploadKind!=='recording'&&!lyricWords(trackLyrics(track)).length;
   let recentSongId='';
@@ -23,8 +25,6 @@
   }
   function uploadRoots(tracks){
     const byId=new Map(tracks.map(track=>[String(track.id),track])),roots=new Map();
-    const declared=track=>/\byo suelto la tristeza y suelto el enojo\b/.test([track.name,track.lyrics,track.request?.name,track.request?.lyrics].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' '));
-    const declaredSource=tracks.filter(declared).sort((a,b)=>Number(a.createdAt||0)-Number(b.createdAt||0))[0],declaredRoot=declaredSource?.request?.uploadRootId||declaredSource?.id;
     function root(track,seen=new Set()){
       const id=String(track.id),r=track.request||{};if(roots.has(id))return roots.get(id);if(seen.has(id))return null;seen.add(id);
       const explicit=r.uploadRootId||track.uploadRootId;
@@ -32,9 +32,8 @@
       const ref=r.reference||track.reference||{};const parentIds=[r.parentId,r.versionOf,ref.id,r.referenceId,r.sourceTrackId,r.sourceId,r.originalSourceId,track.originalSourceId,track.parentId].filter(Boolean).map(String);
       for(const parentId of parentIds){const parent=byId.get(parentId);if(!parent)continue;const found=root(parent,new Set(seen));if(found){roots.set(id,found);return found;}}
       const knownAIParent=parentIds.some(parentId=>{const p=byId.get(parentId);return p&&!p.uploadKind&&!p.request?.uploadRootId&&!p.request?.voiceOnly&&!p.request?.recordedVoice&&p.request?.origin!=='uploaded';});
-      const declaredUpload=declared(track);
-      const legacyUpload=declaredUpload||r.recordedVoice||ref.uploaded||['uploaded','upload','recording','recorded','file'].includes(ref.kind||ref.type)||r.cleanupSource||r.uploadedAudio||r.audioSource==='upload'||r.voiceOnly&&!knownAIParent;
-      if(legacyUpload){const found=String(ref.uploaded&&ref.id?ref.id:declaredUpload?declaredRoot:parentIds[0]||id);roots.set(id,found);return found;}
+      const legacyUpload=r.recordedVoice||ref.uploaded||['uploaded','upload','recording','recorded','file'].includes(ref.kind||ref.type)||r.cleanupSource||r.uploadedAudio||r.audioSource==='upload'||r.voiceOnly&&!knownAIParent;
+      if(legacyUpload){const found=String(ref.uploaded&&ref.id?ref.id:parentIds[0]||id);roots.set(id,found);return found;}
       return null;
     }
     tracks.forEach(track=>root(track));return roots;
@@ -154,7 +153,7 @@
     };
     for(const track of [...tracks].sort((a,b)=>timestamp(b)-timestamp(a)||
       (a.name||'').localeCompare(b.name||'','es',{numeric:true}))){
-      const lyrics=trackLyrics(track);
+      const lyrics=track.request?.instrumental?'':originalTrackLyrics(track);
       const key=lyricKey(lyrics);
       const id=key?'lyric:'+key:'audio:'+track.id;
       if(!groups.has(id))groups.set(id,{id,lyrics:key?lyrics:'',tracks:[]});
@@ -162,11 +161,12 @@
     }
     return [...groups.values()];
   }
-  function appendLyrics(host,lyrics){
+  function appendLyrics(host,lyrics,label='Letra original'){
     if(!lyrics)return;
     const box=document.createElement('details'),summary=document.createElement('summary'),text=document.createElement('p');
-    const first=lyrics.split(/\r?\n/).find(line=>line.trim()&&!/^\s*\[/.test(line))||'Letra';
-    summary.textContent='Letra · '+first.trim().slice(0,74);
+    const first=lyrics.split(/\r?\n/).find(line=>line.trim()&&!/^\s*\[/.test(line))||'';
+    box.className='song-lyrics';
+    summary.textContent=label+(first?' · '+first.trim().slice(0,74):'');
     text.textContent=lyrics;box.append(summary,text);host.append(box);
     return box;
   }
@@ -216,7 +216,7 @@
     }
   }
 
-  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,classify,discard,empty,busy=false}){
+  function renderSongGallery(host,tracks,{filter,genres,listen,playing,edit,download,variant,use,selected,uploadGrouping=false,discard,empty,busy=false}){
     const expanded=new Set([...host.querySelectorAll('.song-group:has(details[open])')].map(group=>group.dataset.songGroup));
     const fragment=document.createDocumentFragment();
     const visible=tracks.filter(t=>uploadGrouping||!t.request?.recordedVoice||t.request.saved||t.saved20),roots=uploadRoots(tracks);
@@ -242,7 +242,9 @@
           track.duration>0?durationText(track.duration):''].filter(Boolean).join(' · ');
         if(group.rootId){meta.textContent=(String(track.id)===group.rootId&&(track.uploadKind||request.uploadKind)?'Original subido':'Versión')+' · '+meta.textContent;}
         heading.append(title,marker);if(request.trialIndex){const trial=document.createElement('small');trial.className='song-trial-badge';trial.textContent='Prueba '+request.trialIndex;heading.append(trial);}description.append(heading,meta);
-        if(group.rootId&&trackLyrics(track))appendLyrics(description,trackLyrics(track));
+        const submitted=originalTrackLyrics(track),heard=recognizedLyrics(track);
+        if(submitted&&(group.rootId||submitted!==group.lyrics))appendLyrics(description,submitted);
+        if(heard)appendLyrics(description,heard,'Letra reconocida');
         if(['review','unchecked'].includes(track.lyricsCheck?.status)){
           const review=document.createElement('small');review.className='song-lyric-review';
           review.textContent='Letra por revisar';review.title=lyricsCheckText(track.lyricsCheck);description.append(review);
@@ -259,8 +261,6 @@
         }
         if(use){const button=document.createElement('button');button.type='button';button.textContent=String(track.id)===String(selected)?'✓ Usada en el reel':'Usar en el reel';button.onclick=()=>use(track);actions.append(button);}
         if(variant)songVersionButtons(actions,track,variant);
-        if(classify&&!uploadGrouping){const b=document.createElement('button');b.type='button';b.textContent='Mover a Audios + IA';b.onclick=()=>classify(track);actions.append(b);}
-        for(const button of actions.children)button.disabled=busy;
         if(discard){
           const remove=document.createElement('button');remove.type='button';remove.className='song-discard';
           remove.title='Descartar audio';remove.setAttribute('aria-label','Descartar '+title.textContent);
@@ -272,6 +272,7 @@
           };
           actions.append(remove);
         }
+        for(const button of actions.children)button.disabled=busy;
         row.append(description,actions);card.append(row);
       }
       fragment.append(card);
@@ -304,8 +305,9 @@
     if(check?.status==='match')return 'El reconocimiento local detectó las palabras de la letra.';
     if(check?.status==='review'){
       if(check.recognizedWords===0)return 'En esta toma no se reconocieron palabras cantadas.';
-      if(check.missingBeginning)return 'Revisá el comienzo: el reconocimiento no detectó «'+check.openingWords+'».';
-      if(check.missing?.includes('dios'))return 'Revisá la pronunciación. El reconocimiento no detectó «Dios».';
+      if(check.missingBeginning&&check.openingWords)return 'Revisá el comienzo. El reconocimiento encontró diferencias en «'+check.openingWords+'».';
+      const heard=lyricWords(String(check.heard||'').normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase('es'));
+      if(!heard.includes('dios')&&check.missing?.includes('dios'))return 'El reconocimiento no detectó «Dios». Revisá ese pasaje al escuchar la toma.';
       if(check.missingEnding)return 'Revisá el final. El reconocimiento encontró diferencias en la última parte.';
       return 'Escuchá la letra antes de usarla. El reconocimiento detectó diferencias.';
     }
@@ -734,34 +736,25 @@
       await library();
       await refreshSongs().catch(()=>{});return record;
     }
-    const lyricsDraftKey='salmos-audio-lyrics-draft';
     const lyricsIdPrefix='audio-lyrics:';
     const lyricsInput=find('lyrics'),nameInput=find('name'),modeInput=find('mode');
     const durationInput=find('duration'),customDuration=find('custom-duration'),bpmInput=find('bpm');
-    try{
-      const draft=JSON.parse(localStorage.getItem(lyricsDraftKey)||'null');
-      if(typeof draft?.text==='string'){
-        lyricsInput.value=draft.text;
-        nameInput.value=typeof draft.name==='string'?draft.name:'';
-        modeInput.value=draft.mode==='instrumental'?'instrumental':'vocal';
-        if([...durationInput.options].some(option=>option.value===draft.durationMode))durationInput.value=draft.durationMode;
-        if(Number.isInteger(draft.customDuration)&&draft.customDuration>=10&&draft.customDuration<=maxSongDuration)customDuration.value=draft.customDuration;
-      }
-    }catch{}
-    function saveLyricsDraft(){
-      try{
-        localStorage.setItem(lyricsDraftKey,JSON.stringify({name:nameInput.value,text:lyricsInput.value,mode:modeInput.value,
-          durationMode:durationInput.value,customDuration:Number(customDuration.value)}));
-        return true;
-      }catch{return false;}
-    }
-    async function storeCurrentLyrics(){
-      const text=lyricsInput.value;
-      if(!text.trim())return;
-      const name=nameInput.value.trim()||'Letra sin título';
-      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([name,text])));
+
+    async function archiveLyrics(name,text){
+      if(!text?.trim())return;
+      const title=name?.trim()||'Letra sin título';
+      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([title,text])));
       const id=lyricsIdPrefix+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
-      await put({id,kind:'audio-lyrics',name,text,savedAt:Date.now()});
+      await put({id,kind:'audio-lyrics',name:title,text,savedAt:Date.now()});
+    }
+    function storeCurrentLyrics(){return archiveLyrics(nameInput.value,lyricsInput.value);}
+    async function migrateLastLyric(){
+      const key='salmos-audio-lyrics-draft';
+      try{
+        const draft=JSON.parse(localStorage.getItem(key)||'null');
+        if(typeof draft?.text==='string')await archiveLyrics(draft.name,draft.text);
+        localStorage.removeItem(key);
+      }catch{}
     }
     async function copyLyrics(text){
       try{await navigator.clipboard.writeText(text);}
@@ -784,13 +777,15 @@
       nameInput.value=entry?.name||'';
       lyricsInput.value=entry?.text||'';
       modeInput.value='vocal';
-      saveLyricsDraft();
+      durationInput.value='auto';
+      bpmInput.value='style';
       showView('generate');
       lyricsInput.focus({preventScroll:true});
       say(entry?'Letra cargada para editar.':'Ya podés escribir una letra nueva.','success');
       await renderLyrics();
     }
     async function renderLyrics(){
+      await migrateLastLyric();
       savedLyrics=await dbAction('assets','readonly',store=>store.getAll(
         IDBKeyRange.bound(lyricsIdPrefix,lyricsIdPrefix+'\uffff')));
       savedLyrics.sort((a,b)=>b.savedAt-a.savedAt);
@@ -890,7 +885,7 @@
       const automatic=durationInput.options[0],automaticLabel='Automática · '+durationText(timing.automatic);
       if(automatic.textContent!==automaticLabel)automatic.textContent=automaticLabel;
       for(const option of durationInput.options)option.disabled=/^\d+$/.test(option.value)&&Number(option.value)<timing.minimum;
-      if(durationInput.selectedOptions[0]?.disabled){durationInput.value='auto';saveLyricsDraft();}
+      if(durationInput.selectedOptions[0]?.disabled)durationInput.value='auto';
       customDuration.min=timing.minimum;
       find('custom-duration-field').hidden=sameBeat||durationInput.value!=='custom';
       find('duration-help').textContent=songTimingText(timing);
@@ -1002,7 +997,7 @@
         edit:t=>action('Abriendo el audio…',async()=>{await editTrack(t);say('');}),
         download:track=>openSongDownload(track,{helperFetch,readTrack,tools}),
         discard:async track=>{try{say(await discardTrack(track),'success');}catch(error){say(error.message,'error');}},
-        classify:track=>action('Moviendo el audio…',async()=>{const root=uploadRoots([...libraryEntries.values()]).get(String(track.id))||String(track.id),request={...track.request,uploadRootId:root,origin:'uploaded'};await saveOriginal({...track,request},track.name,{uploadRootId:root,origin:'uploaded'});originTab='uploaded';for(const b of dialog.querySelectorAll('[data-origin]'))b.setAttribute('aria-selected',String(b.dataset.origin===originTab));await library();}),variant:(track,sameBeat)=>action('Abriendo una nueva versión…',()=>openVariant(track,sameBeat))});
+        variant:(track,sameBeat)=>action('Abriendo una nueva versión…',()=>openVariant(track,sameBeat))});
     }
     async function saveOriginal(t,name,extra={}){
       if(t.uploadKind){await saveUpload({...t,name});return;}
@@ -1314,7 +1309,6 @@
       savedUpload=null;uploadName.value=audioName(blob);
       find('upload-fields').hidden=recordPlayer.hidden=false;
       recordingURL=URL.createObjectURL(blob);recordPlayer.src=recordingURL;
-      if(!nameInput.value){nameInput.value=uploadName.value;saveLyricsDraft();}
       say('Abriendo el archivo de audio…','working');
       sync();
     };
@@ -1344,10 +1338,9 @@
         await renderLyrics();
       }
       modeInput.value='vocal';lyricsInput.value=data.lyrics;recording.lyrics=data.lyrics;
+      nameInput.value=uploadName.value;
       variant=null;showView('generate');
-      const draftSaved=saveLyricsDraft();
-      sync();
-      say(draftSaved?'Letra extraída y conservada como borrador. Podés guardarla en Mis letras.':'Letra extraída. Tocá Guardar letra para conservarla.','success');
+      say('Letra extraída. Podés guardarla en Mis letras.','success');
     });
     function editUpload(voice){
       return action('Abriendo el audio subido…',async()=>{
@@ -1367,18 +1360,16 @@
       await storeCurrentLyrics();
       lyricsInput.value=entry.text;
       if(!variant)nameInput.value=entry.name;
-      saveLyricsDraft();find('choose-lyric').value='';say('Letra cargada.','success');
+      find('choose-lyric').value='';say('Letra cargada.','success');
     });
     bar.generate.onclick=()=>{
       if(song.id||busy)return;
       if(view!=='generate'){
-        variant=null;showView('generate');say('');
-        nameInput.focus();
-        return;
+        return action('Abriendo el formulario…',()=>openLyrics());
       }
       return action('Comprobando el iniciador…',async()=>{
         const status=await initiator.check();
-        const style=find('genre').value,lyrics=lyricsInput.value.trim(),instrumental=modeInput.value==='instrumental';
+        const style=find('genre').value,lyrics=lyricsInput.value,instrumental=modeInput.value==='instrumental';
         const readiness=generationState(status,{instrumental,lyrics,needsLyrics:true});
         if(!readiness.ready)throw Error(readiness.help);
         const source=variant?.sameBeat?await prepareReference(variant.track,tools):null;
@@ -1387,6 +1378,7 @@
         const bpm=chosenBpm(),payload={name:songName(nameInput.value,style,genres),style,caption:genres[style][1],lyrics:instrumental?'':lyrics,
           bpm,rhythm:({100:'slow',122:'medium',132:'fast'})[bpm],duration:timing.seconds,
           voice:find('voice').value,instrumental,versionOf:variant?.track.id};
+        await storeCurrentLyrics();
         await song.start(payload,status,source);
       });
     };
@@ -1401,15 +1393,14 @@
       say(song.id?'Consultando el pedido…':'',song.id?'working':'notice');
     });
     find('save-original').onclick=()=>action('Guardando el audio…',()=>saveOriginal(active,active.name));
-    durationInput.onchange=customDuration.oninput=modeInput.onchange=()=>{saveLyricsDraft();sync();};
+    durationInput.onchange=customDuration.oninput=modeInput.onchange=sync;
     customDuration.onchange=()=>{
       const {minimum}=songDuration();
       if(customDuration.valueAsNumber<minimum&&minimum<=maxSongDuration)customDuration.value=minimum;
-      saveLyricsDraft();sync();
+      sync();
     };
     const genreDescription=document.createElement('p');genreDescription.className='genre-description';find('genre').closest('.form-grid').before(genreDescription);function describeGenre(){const description=dialog.querySelector('[data-genre-description]');if(description)description.textContent=window.SalmosAudioUI.genreDescription(find('genre').value);}genreDescription.dataset.genreDescription='';describeGenre();bpmInput.onchange=sync;find('genre').onchange=()=>{describeGenre();sync();};
-    nameInput.oninput=saveLyricsDraft;
-    lyricsInput.oninput=()=>{saveLyricsDraft();sync();};
+    lyricsInput.oninput=sync;
     find('save-lyrics').onclick=()=>action('Guardando la letra…',async()=>{
       await storeCurrentLyrics();
       await renderLyrics();

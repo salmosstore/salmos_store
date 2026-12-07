@@ -123,7 +123,7 @@ def validate_request(data):
     if not isinstance(data, dict):
         raise ValueError('Pedido de música no válido.')
     caption = str(data.get('caption', '')).strip()
-    lyrics = str(data.get('lyrics', '')).strip()
+    lyrics = str(data.get('lyrics', ''))
     duration = None if data.get('duration') is None else float(data['duration'])
     voice = str(data.get('voice', 'auto'))
     instrumental = data.get('instrumental', False)
@@ -163,7 +163,7 @@ def validate_request(data):
             raise ValueError('Elegí un ritmo válido y escribí la letra para cantar.')
         reference = {'id': reference['id'], 'name': str(reference.get('name', 'Ritmo'))[:100],
                      'uploaded': reference['uploaded'], 'kind': 'voice' if with_recorded_voice else 'beat'}
-    return {'caption': caption, 'lyrics': lyrics, 'duration': duration, 'minimumDuration': minimum_duration, 'voice': voice, 'bpm': bpm,
+    return {'caption': caption, 'lyrics': lyrics, 'originalLyrics': lyrics, 'duration': duration, 'minimumDuration': minimum_duration, 'voice': voice, 'bpm': bpm,
             'reference': reference, 'versionOf': str(data.get('versionOf') or '')[:128],
             'mood': str(data.get('mood', 'joyful'))[:30], 'rhythm': str(data.get('rhythm', 'medium'))[:30],
             'instruments': [str(value)[:40] for value in instruments], 'saved': False,
@@ -462,6 +462,22 @@ def cancel(expected_id=None):
     return state()
 
 
+def submitted_lyrics(folder, request):
+    saved = request.get('originalLyrics')
+    if isinstance(saved, str):
+        return saved
+    for filename in ('pedido-original.json', 'resultado.json'):
+        try:
+            document = json.loads((folder / filename).read_text(encoding='utf-8'))
+            text = (document.get('lyrics') if filename == 'pedido-original.json'
+                    else document.get('salmos', {}).get('input', {}).get('lyrics'))
+            if isinstance(text, str) and text.strip():
+                return text
+        except (OSError, ValueError, AttributeError):
+            pass
+    return request.get('lyrics', '')
+
+
 def track_info(folder, status):
     if status.get('state') != 'done':
         return None
@@ -470,6 +486,7 @@ def track_info(folder, status):
         modified = (folder / 'cancion.wav').stat().st_mtime
     except (OSError, ValueError):
         return None
+    request.setdefault('originalLyrics', submitted_lyrics(folder, request))
     return {'id': folder.name, 'name': request.get('name', 'Mi canción'),
             'duration': status.get('duration', request.get('duration', 20)), 'request': request,
             'createdAt': modified, 'lyricsCheck': status.get('lyricsCheck')}
@@ -498,7 +515,7 @@ def lyric_diagnostic(folder):
         result = {}
     if not isinstance(result, dict):
         result = {}
-    request_keys = ('lyrics', 'caption', 'style', 'mood', 'rhythm', 'bpm', 'duration', 'minimumDuration',
+    request_keys = ('lyrics', 'originalLyrics', 'caption', 'style', 'mood', 'rhythm', 'bpm', 'duration', 'minimumDuration',
                     'referenceDuration', 'instrumental', 'voice', 'seed')
     engine_keys = ('lyrics', 'caption', 'vocal_language', 'bpm', 'duration', 'seed', 'inference_steps',
                    'guidance_scale', 'shift', 'infer_method', 'thinking', 'task_type', 'audio_cover_strength')
@@ -606,6 +623,7 @@ def manage(data, action):
                 status = read_status(folder)
                 if status.pop('lyricsCheck', None):
                     write_status(folder, status)
+            request.setdefault('originalLyrics', submitted_lyrics(folder, request))
             request['lyrics'] = lyrics
             if mark_instrumental or lyrics.strip():
                 request['instrumental'] = mark_instrumental

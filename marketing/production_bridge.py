@@ -231,7 +231,10 @@ def post(ctx,handler,path,wan_busy=False):
                         'saved':True,'audioEdit':True,'productionProject':True,'parentId':previous.get('parentId',parent_id),
                         'trialIndex':project.get('trialIndex',1),'trialGroup':project.get('trialGroup',identifier),
                         'style':project.get('style','rock'),'galleryStyle':project.get('style','rock'),
-                        'lyrics':str(project.get('lyrics',''))[:3000],'voiceOnly':False,'recordedVoice':False,
+                        'lyrics':str(project.get('lyrics',''))[:3000],
+                        'originalLyrics':str(project.get('originalLyrics') or previous.get('originalLyrics') or project.get('lyrics',''))[:3000],
+                        'recognizedLyrics':str(project.get('recognizedLyrics') or '')[:16000],
+                        'vocalRepaired':bool(project.get('vocalRepaired')),'voiceOnly':False,'recordedVoice':False,
                         'editRevision':revision+1,'backing':'ai-separated-stems','playbackRate':1}
                     root=query.get('uploadRootId',[''])[0]
                     if root and re.fullmatch(r'[a-f0-9]{32}',root):request.update(uploadRootId=root,origin='uploaded',recordedVoice=True)

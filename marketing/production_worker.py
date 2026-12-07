@@ -199,7 +199,7 @@ def run(folder):
                 layers,request['bpm'],tempo_estimated=render_sampled_layers(
                     source,folder,instruments,ffmpeg_path(),request['style'],report,request.get('variant',0))
         elif mode=='split':
-            layers=split_layers(source,folder,request['models'],report)
+            layers=split_layers(source,folder,request['models'],report,preserve_mix=True)
             if not layers:raise RuntimeError('No se distinguieron instrumentos en el resultado. Tu audio se conservó.')
         if mode in ('generate','split'):
             for layer in layers:layer['duration']=actual

@@ -51,11 +51,21 @@
       this.stop();const ticket=this.ticket;this.mode=mode;this.head=clamp(from,start,to);this.until=to;this.onlyVoice=onlyVoice;this.layerId=layerId;
       this.playback={start,to,onlyVoice,layerId,mode};
       const project=this.getProject(mode);
-      for(const layer of project.layers){if(this.urls.has(layer.sourceId)||onlyVoice&&layer.kind!=='voice'||layerId&&layer.id!==layerId)continue;const asset=this.assets.get(layer.sourceId);if(asset)this.urls.set(layer.sourceId,URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob));}
+      for(const layer of project.layers){
+        if(onlyVoice&&layer.kind!=='voice'||layerId&&layer.id!==layerId)continue;
+        for(const clip of layer.clips)this.sourceURL(clip.sourceId||layer.sourceId);
+      }
       this.ctx??=new AudioContext();await this.ctx.resume();if(ticket!==this.ticket)return;this.clock=this.ctx.currentTime;this.start=this.head;this.playing=true;
       const remaining=Math.max(0,Math.min(to,project.duration)-this.head)/(project.speed||1);
       this.deadline=this.clock+remaining;this.endTimer=setTimeout(()=>{if(ticket!==this.ticket)return;this.head=Math.min(to,this.getProject(mode).duration);this.stop();},remaining*1000);
       this.tick();
+    }
+    sourceURL(sourceId){
+      if(!this.urls.has(sourceId)){
+        const asset=this.assets.get(sourceId);
+        if(asset)this.urls.set(sourceId,URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob));
+      }
+      return this.urls.get(sourceId);
     }
     setHead(value){this.head=clamp(value,0,this.getProject().duration);this.onTime(this.head,false);}
     resumeAtCursor(playback){if(playback&&this.head>=playback.start&&this.head<playback.to)void this.play({...playback,from:this.head});}
@@ -67,10 +77,21 @@
       if(this.head>=Math.min(p.duration,this.until)){this.head=Math.min(p.duration,this.until);this.stop();return;}
       const active=new Set();
       for(const layer of p.layers){if(layer.muted&&!this.layerId&&!p.soloLayerId||this.onlyVoice&&layer.kind!=='voice'||this.layerId&&layer.id!==this.layerId||!this.layerId&&p.soloLayerId&&layer.id!==p.soloLayerId)continue;
-        for(const clip of layer.clips){const end=clipEnd(layer,clip);if(clip.muted||this.head<clip.start||this.head>=end)continue;if(active.has(layer.id))continue;active.add(layer.id);
-          let entry=this.entries.get(layer.id);
-          if(!entry){const asset=this.assets.get(layer.sourceId);if(!asset)continue;let url=this.urls.get(layer.sourceId);if(!url){url=URL.createObjectURL(asset.buffer?previewWav(asset.buffer):asset.blob);this.urls.set(layer.sourceId,url);}
-            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;const gain=this.ctx.createGain();gain.gain.value=0;this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);entry={audio,gain,pending:false};this.entries.set(layer.id,entry);}
+        for(const clip of layer.clips){
+          const end=clipEnd(layer,clip);
+          if(clip.muted||this.head<clip.start||this.head>=end)continue;
+          const sourceId=clip.sourceId||layer.sourceId,entryId=layer.id+':'+sourceId;
+          if(active.has(entryId))continue;
+          active.add(entryId);
+          let entry=this.entries.get(entryId);
+          if(!entry){
+            const url=this.sourceURL(sourceId);
+            if(!url)continue;
+            const audio=new Audio(url);audio.preload='auto';audio.preservesPitch=true;
+            const gain=this.ctx.createGain();gain.gain.value=0;
+            this.ctx.createMediaElementSource(audio).connect(gain).connect(this.ctx.destination);
+            entry={audio,gain,pending:false};this.entries.set(entryId,entry);
+          }
           const rate=(layer.rate||1)*(clip.rate||1),position=clip.in+(this.head-clip.start)*rate;
           entry.audio.playbackRate=clamp(rate*speed,.0625,16);entry.audio.preservesPitch=true;
           if(entry.ticket!==this.ticket||entry.clipId!==clip.id||!entry.audio.seeking&&Math.abs(entry.audio.currentTime-position)>.12){
@@ -81,6 +102,7 @@
           entry.gain.gain.setTargetAtTime((p.volume??1)*(layer.volume??1)*(clip.volume??1)*fade,this.ctx.currentTime,.005);
           entry.gain.gain.setValueAtTime(0,this.deadline);
           if(entry.audio.paused&&!entry.pending){entry.pending=true;entry.audio.play().catch(error=>{if(this.playing&&error.name!=='AbortError'){this.stop();this.onError('No se pudo reproducir la capa «'+layer.name+'»: '+error.message);}}).finally(()=>{entry.pending=false;});}
+          break;
         }
       }
       for(const [id,entry] of this.entries)if(!active.has(id)){entry.audio.pause();entry.gain.gain.cancelScheduledValues(this.ctx.currentTime);entry.gain.gain.setValueAtTime(0,this.ctx.currentTime);}
