@@ -129,7 +129,7 @@ form.append('file',file);form.append('title',metadata.title||metadata.reference|
     if(mime.startsWith('video/')){image=el('video');image.src=item.url;image.muted=true;image.playsInline=true;image.preload='metadata';}
     else if(mime.includes('pdf'))image=el('span','plate-document515','Flyer · '+(item.title||'PDF'));
     else{image=el('img');image.src=item.thumb||item.url;image.alt=item.reference||item.title||'';image.loading='lazy';}
-    b.append(image,counters(item));return b;
+    b.append(image);return b;
   }
   async function publicGallery(){const host=document.getElementById('platesSection515');if(!host)return;const grid=host.querySelector('.plates-gallery515');const [plates,flyers]=await Promise.allSettled([api('/api/placas'),api('/api/flyers')]);const items=[...(plates.status==='fulfilled'?plates.value.items||[]:[]),...(flyers.status==='fulfilled'?flyers.value.items||[]:[]).map(f=>({...f,kind:'flyer',counterId:'flyer-'+f.id}))];host.hidden=!items.length;grid.replaceChildren();for(const item of items)grid.append(thumbnail(item));
     const collection=host.querySelector('[data-plates-collection]');

@@ -1125,7 +1125,7 @@
     if(!original||productMediaKey(original)===key)return false;
     (state.failedProductMedia??=new Set()).add(key);if(!productImageAvailable(original))return false;
     img.src=apiUrl(original);img.hidden=false;
-    const host=img.closest('.home-product-photo,.wholesale-product-image,.product-media,.detail-media-slide,.product-multiple-gallery > img,.cart-item');if(host)host.style.setProperty('--product-photo-background','none');
+    const host=img.closest('.home-product-photo,.wholesale-product-image,.product-media,.detail-media-slide,.cart-item');if(host)host.style.setProperty('--product-photo-background','none');
     return true;
   }
   function handleStoreProductImageError(img){
@@ -1414,30 +1414,32 @@
     const reference=product.verse_reference?`<div class="detail-verse-reference">${escapeHtml(product.verse_reference)}</div>`:'';
     return `<div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text)}</div>${reference}</div>`;
   }
-  function productMultipleGalleryMarkup(product,photos){
-    return `<div class="product-multiple-gallery">${photos.map(photo=>`<img src="${escapeHtml(photo.url)}"
-      ${photo.original_url?`data-original-src="${escapeHtml(photo.original_url)}"`:''}
-      alt="${escapeHtml(photo.alt_text||product.name)}" loading="lazy" decoding="async">`).join('')}</div>`;
-  }
-  function showProductMultipleViews(product){
-    if(!product)return;
-    const scope=productDetailScope(),group=state.selectedProductPhotoGroup;
-    const photos=productPhotoMedia(product,scope,group)
-      .filter(image=>image.url&&detailMediaType(image)==='image');
-    if(!photos.length)return;
-    const dialog=document.createElement('dialog');
-    dialog.className='product-choice-dialog product-multiple-views';
-    dialog.setAttribute('aria-labelledby','productMultipleViewTitle');
-    const details=[product.short_description||(product.fit?'Corte '+product.fit:''),state.selectedColor].filter(Boolean).join(' · ');
-    dialog.innerHTML=`<header class="product-choice-head"><h3 id="productMultipleViewTitle">${escapeHtml(product.name)}</h3>
-      <button type="button" class="icon-btn" aria-label="Cerrar vista múltiple">×</button></header>
-      <div ${productBackgroundAttrs(product,scope,group)}>${productMultipleGalleryMarkup(product,photos)}</div>
-      ${productVerseMarkup(product)}
-      ${details?`<p class="detail-description">${escapeHtml(details)}</p>`:''}
-      <p class="price">${storefrontPriceLabel(product)}</p>`;
-    dialog.querySelector('button').onclick=()=>dialog.close();
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-    document.body.append(dialog);dialog.showModal();
+  async function paintMultipleViews(canvas,product,photos){
+    const sources=await Promise.all(photos.map(async photo=>{
+      const img=new Image();img.src=photo.url;
+      try{await img.decode();}
+      catch{
+        if(!photo.original_url||photo.original_url===photo.url)return null;
+        img.src=photo.original_url;
+        try{await img.decode();}catch{return null;}
+      }
+      return img;
+    }));
+    if(!canvas.isConnected)return;
+    const images=sources.filter(Boolean),info=qs('.detail-info',canvas.closest('.product-detail'));
+    const style=selector=>getComputedStyle(qs(selector,info)||info);
+    const styles={title:style('h2'),verse:style('.detail-verse-text'),reference:style('.detail-verse-reference'),
+      details:style('.detail-description'),price:style('.price')};
+    try{
+      if(!images.length)throw Error('Fotos no disponibles');
+      await window.SalmosProductGalleryCard.draw(canvas,{images,title:product.name||'SALMOS',
+        verse:product.verse_text,reference:product.verse_reference,
+        details:[product.fit?'Corte '+product.fit:'',product.short_description].filter(Boolean).join(' · '),
+        price:storefrontPriceLabel(product),styles});
+    }catch(error){
+      const ctx=canvas.getContext('2d');ctx.fillStyle=styles.details.color;ctx.font='32px system-ui';ctx.textAlign='center';
+      ctx.fillText(error.message||'Fotos no disponibles',canvas.width/2,canvas.height/2,canvas.width-60);
+    }
   }
 
   function quickCartButton(product) {
@@ -1480,14 +1482,13 @@
         <div class="detail-gallery detail-gallery-scroll" ${productBackgroundAttrs(p,scope,group)}>
           <div class="detail-media-strip" id="detailMediaStrip">${media.map((item,i)=>{
             if(item.multiple)return `<div class="detail-media-slide product-multiple-slide" data-slide="${i}">
-              <div class="product-multiple-slide-content">${productMultipleGalleryMarkup(p,photos)}
-              <button type="button" class="btn btn-ghost" data-detail-multiple-views>Ampliar vista múltiple</button></div></div>`;
+              <canvas width="960" height="1200" role="img" aria-label="Vista múltiple de ${escapeHtml(p.name)}"></canvas></div>`;
             if(item.sizeGuide)return `<div class="detail-media-slide size-guide-slide" data-slide="${i}">${sizeGuideMarkup(item.sizeGuide)}<button type="button" class="btn btn-ghost" data-detail-size-guide>Ampliar guía</button></div>`;
             return `<div class="detail-media-slide" data-slide="${i}">${renderDetailMedia(item,p.name)}</div>`;
           }).join('')}</div>
           ${media.length>1?'<button type="button" class="product-photo-arrow previous" data-detail-media-step="-1" aria-label="Foto o video anterior">‹</button><button type="button" class="product-photo-arrow next" data-detail-media-step="1" aria-label="Foto o video siguiente">›</button>':''}
           <button class="favorite-btn detail-favorite ${state.auth.favoriteIds.has(Number(p.id))?'active':''}" data-favorite-product="${p.id}" aria-label="Guardar en favoritos"><svg class="favorite-heart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" fill="currentColor"/></svg></button>
-          ${media.length>1?`<div class="media-dots">${media.map((item,i)=>`<button type="button" data-detail-media-index="${i}" class="${i===(state.detailMediaIndex||0)?'active':''}" aria-label="${item.sizeGuide?'Ver guía de talles':item.multiple?'Ver vista múltiple':'Ver imagen '+(i+1)}"></button>`).join('')}</div>`:''}
+          ${media.length>1?`<div class="media-dots">${media.map((item,i)=>`<button type="button" data-detail-media-index="${i}" class="${i===(state.detailMediaIndex||0)?'active':''}" aria-label="${item.sizeGuide?'Ver guía de talles':item.multiple?'Vista múltiple':'Ver imagen '+(i+1)}"></button>`).join('')}</div>`:''}
         </div>
         <div class="detail-info detail-info-v4">
           <h2>${escapeHtml(p.name)}</h2>
@@ -1495,7 +1496,6 @@
           ${window.SalmosDigital?.editionHtml(p)||''}
           ${loading?'<div class="product-detail-status" role="status">Cargando opciones…</div>':detailError?`<div class="product-detail-status" role="alert">${escapeHtml(detailError)}<button type="button" class="btn btn-ghost" data-retry-product="${escapeHtml(p.id)}">Reintentar</button></div>`:''}
           ${attributeCells.length?`<div class="product-attribute-line" aria-label="Opciones del producto">${attributeCells.join('')}</div>`:''}
-          ${photos.length?'<button type="button" class="product-size-guide-link" data-detail-multiple-views>Ver vista múltiple</button>':''}
           ${guide?'<button type="button" class="product-size-guide-link" data-detail-size-guide>Ver guía de talles</button>':''}
           ${productVerseMarkup(p)}
           <p class="detail-description">${escapeHtml(p.short_description || '')}</p>
@@ -1512,6 +1512,8 @@
           </div>`;
     qs('.product-modal-content',modal).scrollTop=previousScroll;
     const strip=qs('#detailMediaStrip');
+    const collage=qs('.product-multiple-slide canvas',strip);
+    if(collage)void paintMultipleViews(collage,p,photos);
     if(strip && media.length>1){
       requestAnimationFrame(()=>{strip.scrollLeft=Math.min(media.length-1,state.detailMediaIndex||0)*strip.clientWidth;});
       strip.addEventListener('scroll',()=>{const i=Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth));state.detailMediaIndex=i;qsa('[data-detail-media-index]',modal).forEach((d,n)=>d.classList.toggle('active',n===i));},{passive:true});
@@ -2729,13 +2731,17 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(e.target.closest('[data-share-product]')){await shareSelectedProduct();return;}
       const cardMedia=e.target.closest('[data-card-media-step]');if(cardMedia){e.preventDefault();e.stopPropagation();cycleProductCardMedia(cardMedia);return;}
       const detailMedia=e.target.closest('[data-detail-media-step],[data-detail-media-index]');if(detailMedia){
-        e.preventDefault();const strip=qs('#detailMediaStrip'),count=qsa('.detail-media-slide',strip).length;
-        if(strip&&count){const current=Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth)),index=detailMedia.dataset.detailMediaIndex!==undefined?Number(detailMedia.dataset.detailMediaIndex):(current+Number(detailMedia.dataset.detailMediaStep)+count)%count;strip.scrollTo({left:index*strip.clientWidth,behavior:'smooth'});}return;
+        e.preventDefault();const strip=qs('#detailMediaStrip'),slides=strip?Array.from(strip.children):[];
+        if(slides.length){
+          const direct=detailMedia.dataset.detailMediaIndex!==undefined;
+          const current=Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth));
+          const index=direct?Number(detailMedia.dataset.detailMediaIndex):(current+Number(detailMedia.dataset.detailMediaStep)+slides.length)%slides.length;
+          if(slides[index])strip.scrollTo({left:slides[index].offsetLeft-slides[0].offsetLeft,behavior:direct?'instant':'smooth'});
+        }return;
       }
       const quickCart=e.target.closest('[data-quick-cart]');
       if(quickCart){e.preventDefault();await addCardToCart(quickCart);return;}
       if(e.target.closest('[data-detail-size-guide]')){showSizeGuide(state.selectedProduct);return;}
-      if(e.target.closest('[data-detail-multiple-views]')){showProductMultipleViews(state.selectedProduct);return;}
       const card=e.target.closest('.product-card'); if(card){ if(card.dataset.saleMode==='order'){const p=state.products.find(x=>Number(x.id)===Number(card.dataset.productId));openCustomOrder('clothing',p||null);return;} openProduct(Number(card.dataset.productId)); return; }
       const retryProduct=e.target.closest('[data-retry-product]');if(retryProduct){openProduct(retryProduct.dataset.retryProduct);return;}
       if(e.target.closest('[data-close-product]')) { closeModal('#productModal'); return; }

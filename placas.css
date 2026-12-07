@@ -20,10 +20,6 @@
 .plate-stat-item { display:inline-flex; align-items:center; gap:.28rem; line-height:1.25; }
 .plate-stat-item i.salmos-action-icon { width:.92rem; height:.92rem; }
 .plate-viewer-totals { justify-content:center; margin:10px 0; }
-.plate-thumbnail515 > .plate-stat-row {
-  justify-content:center; gap:.45rem; padding:.55rem .25rem;
-  color:var(--text); background:var(--surface,#f4e8df);
-}
 .plate-admin-actions { display:flex; align-items:center; width:100%; gap:6px; }
 .plates-admin-grid515 .plate-admin-action {
   display:inline-grid; place-items:center; flex:0 0 36px;

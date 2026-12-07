@@ -9114,11 +9114,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(!/algodon/.test(text)||!/peinado/.test(text)||!/(?:24[.,/ ]1|24\s*[:.]\s*1)/.test(text))return '';
     return ['Algodón peinado 24.1',/tapa.?costuras/.test(text)?'tapa costuras':'',/rib/.test(text)?'cuello en rib':''].filter(Boolean).join(' · ');
   }
-  function canvasWrappedLines(ctx,text,maxWidth){
-    const lines=[];for(const paragraph of String(text||'').split('\n')){let line='';for(const word of paragraph.split(/\s+/).filter(Boolean)){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>maxWidth){lines.push(line);line=word;}else line=next;}lines.push(line);}return lines;
-  }
   const productGalleryBackgrounds=new Map();
-  function productGalleryCanvasFont(style,size){return `${style.fontStyle||'normal'} ${style.fontWeight||'400'} ${size}px ${style.fontFamily}`;}
   function productGalleryStyleProbe(product){
     const probe=document.createElement('section');probe.className='storefront-export';probe.setAttribute('aria-hidden','true');probe.style.cssText='position:fixed;left:-100000px;top:0;width:1080px;visibility:hidden;pointer-events:none';
     probe.innerHTML=`<div class="detail-info detail-info-v4"><h2>${escapeHtml(product.name||'SALMOS')}</h2><div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text||'')}</div><div class="detail-verse-reference">${escapeHtml(product.verse_reference||'')}</div></div><p class="detail-description">${escapeHtml(productGalleryDetails(product))}</p><span class="price">${money(product.price_cents)}</span></div>`;document.body.appendChild(probe);return probe;
@@ -9137,17 +9133,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(!photos?.length)throw new Error('El producto no tiene fotos.');
       for(const photo of photos){const response=await fetch(apiUrl(photo.url),{credentials:'include'});if(!response.ok)throw new Error('No se pudo abrir una foto.');images.push(await createImageBitmap(await response.blob()));}
       probe=productGalleryStyleProbe(product);const theme=getComputedStyle(probe),styles={title:getComputedStyle(qs('h2',probe)),verse:getComputedStyle(qs('.detail-verse-text',probe)),reference:getComputedStyle(qs('.detail-verse-reference',probe)),details:getComputedStyle(qs('.detail-description',probe)),price:getComputedStyle(qs('.price',probe))};
-      const fonts={title:productGalleryCanvasFont(styles.title,54),verse:productGalleryCanvasFont(styles.verse,34),reference:productGalleryCanvasFont(styles.reference,28),details:productGalleryCanvasFont(styles.details,24),price:productGalleryCanvasFont(styles.price,48)};
-      if(document.fonts?.load)await Promise.all(Object.entries(fonts).map(([key,font])=>document.fonts.load(font,String(key==='verse'?product.verse_text||'SALMOS':key==='reference'?product.verse_reference||'SALMOS':product.name||'SALMOS'))));
-      const columns=Math.min(2,images.length),width=columns===1?1080:1800,padding=36,gap=24,cell=(width-padding*2-gap*(columns-1))/columns,canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-      ctx.font=fonts.title;const title=canvasWrappedLines(ctx,product.name||'SALMOS',width-2*padding),rows=[];for(let i=0;i<images.length;i+=columns)rows.push(Math.max(...images.slice(i,i+columns).map(image=>cell*image.height/image.width)));
-      ctx.font=fonts.verse;const verse=product.verse_text?canvasWrappedLines(ctx,product.verse_text,width-2*padding-40):[];ctx.font=fonts.reference;const reference=product.verse_reference?canvasWrappedLines(ctx,product.verse_reference,width-2*padding-40):[];ctx.font=fonts.details;const details=canvasWrappedLines(ctx,productGalleryDetails(product),width-2*padding-40).filter(Boolean);
-      const header=padding+title.length*65+padding,height=header+rows.reduce((a,b)=>a+b,0)+Math.max(0,rows.length-1)*gap+verse.length*51+reference.length*42+details.length*36+180;
-      if(width*height>64000000||height>16384)throw new Error('Hay demasiadas fotos para una sola imagen.');canvas.width=width;canvas.height=Math.ceil(height);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';await drawStorefrontExportBackground(ctx,canvas,theme);
-      ctx.fillStyle=styles.title.color;ctx.font=fonts.title;ctx.textAlign='left';title.forEach((line,index)=>ctx.fillText(line,padding,padding+54+index*65));let y=header;
-      for(let row=0;row<rows.length;row++){for(let column=0;column<columns;column++){const image=images[row*columns+column];if(image)drawContained(ctx,image,padding+column*(cell+gap),y,cell,rows[row]);}y+=rows[row]+gap;}
-      ctx.textAlign='center';ctx.fillStyle=styles.verse.color;ctx.font=fonts.verse;for(const line of verse){y+=51;ctx.fillText(line,width/2,y);}ctx.fillStyle=styles.reference.color;ctx.font=fonts.reference;for(const line of reference){y+=42;ctx.fillText(line,width/2,y);}
-      ctx.fillStyle=styles.details.color;ctx.globalAlpha=.65;ctx.font=fonts.details;for(const line of details){y+=36;ctx.fillText(line,width/2,y);}ctx.globalAlpha=1;ctx.fillStyle=styles.price.color;ctx.font=fonts.price;ctx.fillText(money(product.price_cents),width/2,y+80);
+      const canvas=await window.SalmosProductGalleryCard.draw(document.createElement('canvas'),{
+        images,title:product.name||'SALMOS',verse:product.verse_text,reference:product.verse_reference,
+        details:productGalleryDetails(product),price:money(product.price_cents),styles,
+        background:(ctx,canvas)=>drawStorefrontExportBackground(ctx,canvas,theme)
+      });
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.png'};
     }finally{probe?.remove();images.forEach(image=>image.close?.());}
   }
