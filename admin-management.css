@@ -210,3 +210,20 @@ body dialog.settings-editor38 .field.full{grid-column:1/-1}
 .client-account-overview span, .client-activity-list span { color: var(--muted); }
 .client-activity-list { list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow: auto; }
 .client-activity-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+
+.client-open .client-card-identity,.client-view-header { display:flex; align-items:center; gap:.65rem; }
+.client-portrait {
+  flex:0 0 2.25rem; position:relative; display:grid; place-items:center; width:2.25rem; height:2.25rem;
+  border-radius:50%; overflow:hidden; font-size:1rem; font-weight:700; background:var(--line); color:inherit;
+}
+.client-portrait img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.client-open .client-card-activity { display:grid; gap:3px; margin-top:4px; padding-top:7px; border-top:1px solid var(--line); }
+.client-view-header { justify-content:space-between; flex-wrap:wrap; }
+.client-view-header .client-portrait { width:3rem; height:3rem; flex-basis:3rem; }
+.client-view-data { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.7rem; }
+.client-view-data:empty { display:none; }
+.client-view-data dt { color:var(--muted); font-size:.85em; }
+.client-view-data dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.client-view-note { grid-column:1/-1; }
+.client-signins { margin-top:.7rem; }
+.client-signins summary { margin-bottom:.4rem; cursor:pointer; }

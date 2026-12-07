@@ -7,8 +7,45 @@
   const fields=[['name','Nombre'],['phone','Teléfono'],['email','Mail'],['address','Dirección'],['locality','Localidad'],['province','Provincia'],['zone','Zona'],['usual_shipping','Envío habitual']];
   function dialog(id,title){let el=$('#'+id);if(!el){el=document.createElement('dialog');el.className='admin-dialog client-dialog';el.id=id;document.body.append(el);}el.innerHTML=`<div class="dialog-shell"><div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="icon-btn" data-client-close aria-label="Cerrar">×</button></div><div class="dialog-body"></div></div>`;el.querySelector('[data-client-close]').onclick=()=>el.close();return el;}
   async function load(){items=(await ctx.api('/api/admin/clients')).items||[];items.sort((a,b)=>a.name.localeCompare(b.name,'es',{sensitivity:'base'}));selected=new Set([...selected].filter(id=>items.some(c=>c.id===id)));}
-  function visible(){return items.filter(c=>['search','locality','province','zone'].every(key=>!filters[key]||norm(key==='search'?[c.name,c.phone,c.email,c.address,c.locality,c.province,c.zone].join(' '):c[key]).includes(norm(filters[key]))));}
-  function rows(){const host=$('#clientDirectoryRows');if(!host)return;host.innerHTML=visible().map(c=>`<article class="client-row client-card"><label class="client-select client-card-check"><input type="checkbox" data-client-select="${c.id}" ${selected.has(c.id)?'checked':''} aria-label="Marcar ${esc(c.name)}"></label><button class="client-open" type="button" data-client-edit="${c.id}"><strong>${esc(c.name)}</strong><span>${esc(c.phone)}${c.email?' · '+esc(c.email):''}</span><span>${esc([c.address,c.locality,c.province,c.zone].filter(Boolean).join(' · '))}</span><span>${esc(c.usual_shipping)} · ${ctx.money(c.last_shipping_cost_cents)}</span></button><button type="button" class="client-movements-button" data-client-movements="${c.id}"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Movimientos · ${(c.orders||[]).length}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button></article>`).join('')||'<p class="muted">Sin clientes en este filtro.</p>';const btn=$('[data-client-select-all]');if(btn)btn.textContent=visible().length&&visible().every(c=>selected.has(c.id))?'Desmarcar todos':'Marcar todos';const offer=$('[data-client-offer]');if(offer)offer.disabled=!visible().some(c=>selected.has(c.id));const remove=$('[data-client-delete-selected]');if(remove)remove.disabled=!visible().some(c=>selected.has(c.id));}
+  function visible(){return items.filter(c=>['search','locality','province','zone'].every(key=>!filters[key]||norm(key==='search'?[c.name,c.phone,c.email,c.address,c.locality,c.province,c.zone,...(c.accounts||[]).map(account=>account.email)].join(' '):c[key]).includes(norm(filters[key]))));}
+  function clientPortrait(client){
+    const accounts=client.accounts||[];
+    const choice=accounts.find(account=>['varon','mujer'].includes(account.avatar_choice))?.avatar_choice;
+    const src=accounts.some(account=>account.has_avatar_photo)
+      ?ctx.apiUrl('/api/admin/clients/'+Number(client.id)+'/avatar')
+      :choice?'avatars/'+choice+'.webp':'';
+    return `<span class="client-portrait" aria-hidden="true">${esc(client.name.trim().charAt(0).toUpperCase())}
+      ${src?`<img loading="lazy" alt="" src="${esc(src)}">`:''}</span>`;
+  }
+  function latestAccount(client){
+    const accounts=client.accounts||[];
+    const lastLogin=Math.max(0,...accounts.map(account=>Number(account.last_google_auth_at)||0));
+    const visit=accounts.map(account=>account.last_visit).filter(Boolean)
+      .sort((a,b)=>String(b.last_seen).localeCompare(String(a.last_seen)))[0];
+    if(!accounts.length)return '';
+    return `<span class="client-card-activity">
+      <span>${lastLogin?'Inicio con Google · '+esc(activityDate(lastLogin)):'Acceso registrado · '+esc(activityDate(accounts[0].last_login_at))}</span>
+      ${visit?`<span>${esc(visit.product_name||activitySections[visit.section]||'Tienda')} · ${esc(activityDate(visit.last_seen))}</span>
+      <span>Origen · ${esc(activitySource(visit.source))}</span>`:''}</span>`;
+  }
+  function rows(){
+    const host=$('#clientDirectoryRows');if(!host)return;
+    const list=visible();
+    host.innerHTML=list.map(c=>`<article class="client-row client-card">
+      <label class="client-select client-card-check"><input type="checkbox" data-client-select="${c.id}" ${selected.has(c.id)?'checked':''} aria-label="Marcar ${esc(c.name)}"></label>
+      <button class="client-open" type="button" data-client-view="${c.id}">
+        <span class="client-card-identity">${clientPortrait(c)}<strong>${esc(c.name)}</strong></span>
+        <span>${esc([c.phone,c.email||c.accounts?.[0]?.email].filter(Boolean).join(' · '))}</span>
+        <span>${esc([c.address,c.locality,c.province,c.zone].filter(Boolean).join(' · '))}</span>
+        <span>${esc(c.usual_shipping)} · ${ctx.money(c.last_shipping_cost_cents)}</span>
+        ${latestAccount(c)}
+      </button>
+      <button type="button" class="client-movements-button" data-client-movements="${c.id}"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Movimientos · ${(c.orders||[]).length}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+    </article>`).join('')||'<p class="muted">Sin clientes en este filtro.</p>';
+    const btn=$('[data-client-select-all]');if(btn)btn.textContent=list.length&&list.every(c=>selected.has(c.id))?'Desmarcar todos':'Marcar todos';
+    const any=list.some(c=>selected.has(c.id));
+    for(const selector of ['[data-client-offer]','[data-client-delete-selected]']){const control=$(selector);if(control)control.disabled=!any;}
+  }
   async function render(){await load();$('#adminContent').innerHTML=`<div class="admin-section-head"><div class="admin-actions"><button type="button" class="btn btn-ghost" data-client-select-all>Marcar todos</button><button type="button" class="btn btn-primary" data-client-new>+ Cliente</button><button type="button" class="btn btn-ghost" data-client-import><i class="fa-solid fa-address-book" aria-hidden="true"></i> Importar contactos</button><button type="button" class="btn btn-primary" data-client-offer>Oferta por WhatsApp</button><button type="button" class="icon-btn" data-client-delete-selected aria-label="Eliminar clientes marcados" title="Eliminar clientes marcados"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button></div></div><div class="client-filters">${[['search','Buscar nombre / teléfono'],['locality','Localidad'],['province','Provincia'],['zone','Zona']].map(([key,label])=>`<label class="field">${label}<input class="input" data-client-filter="${key}" ${key!=='search'?`list="client-filter-${key}"`:''} value="${esc(filters[key]||'')}" type="search">${key!=='search'?`<datalist id="client-filter-${key}">${[...new Set(items.map(c=>c[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es')).map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`:''}</label>`).join('')}</div><section id="clientDirectoryRows"></section>`;rows();}
   const activitySections={tienda:'Tienda',catalogo:'Catálogo',mayorista:'Mayoristas',producto:'Producto',
     hombre:'Hombre',mujer:'Mujer',kids:'Kids',gorras:'Gorras',tazas:'Tazas y vasos',libros:'Libros',
@@ -19,13 +56,15 @@
   const activityDateFormat=new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'});
   function activityDate(value){
     if(!value)return 'Sin registro';
-    const date=new Date(typeof value==='number'?value*1000:/^\d{4}-\d{2}-\d{2} \d{2}:/.test(value)?value.replace(' ','T')+'Z':value);
+    const raw=String(value).replace(' ','T');
+    const date=new Date(typeof value==='number'?value*1000:/(?:Z|[+-]\d\d:\d\d)$/.test(raw)?raw:raw+'Z');
     return Number.isNaN(date.valueOf())?'Sin registro':activityDateFormat.format(date);
   }
+  const activitySource=source=>activitySources[source]||source||'Origen no informado';
   async function customerActivity(host,id){
     try{
-      const {accounts=[],activity=[]}=await ctx.api('/api/admin/clients/'+id+'/activity',{cache:'no-store'});
-      if(!host.isConnected)return;
+      const {accounts=[],activity=[],signins=[]}=await ctx.api('/api/admin/clients/'+id+'/activity',{cache:'no-store'});
+      if(!host.isConnected||!host.closest('dialog')?.open)return;
       if(!accounts.length){host.textContent='Sin cuenta de Google vinculada.';return;}
       const overview=accounts.map(account=>`<div class="client-account-overview">
         <strong>${esc(account.display_name||account.email)}</strong><span>${esc(account.email)}</span>
@@ -34,20 +73,32 @@
         ${Number(account.last_google_auth_at)>0?`<span>Último inicio con Google <b>${esc(activityDate(Number(account.last_google_auth_at)))}</b></span>`:''}
       </div>`).join('');
       const recent=activity.map(visit=>`<li><strong>${esc(visit.product_name||activitySections[visit.section]||'Tienda')}</strong>
-        <span>${esc(activitySources[visit.source]||visit.source||'Origen no informado')} · ${esc(activityDate(visit.last_seen))}</span></li>`).join('');
-      host.innerHTML=overview+(recent?`<h4>Visitas recientes</h4><ul class="client-activity-list">${recent}</ul>`:
-        '<p class="muted">Todavía no hay productos o secciones visitados con origen registrado.</p>');
+        <span>${esc(activitySource(visit.source))} · ${esc(activityDate(visit.last_seen))}</span></li>`).join('');
+      const logins=signins.map(event=>`<li><strong>${esc(activityDate(Number(event.auth_at)))}</strong><span>${esc(event.email)}</span></li>`).join('');
+      host.innerHTML=overview+
+        (recent?`<h4>Visitas recientes</h4><ul class="client-activity-list">${recent}</ul>`:'<p class="muted">Sin visitas recientes registradas.</p>')+
+        (logins?`<details class="client-signins"><summary>Inicios de sesión recientes</summary><ul class="client-activity-list">${logins}</ul></details>`:'');
     }catch(error){if(host.isConnected)host.textContent='No se pudo cargar la actividad. '+error.message;}
+  }
+  function view(client){
+    if(!client)return;
+    const el=dialog('clientViewDialog',client.name),body=el.querySelector('.dialog-body');
+    const data=fields.filter(([key])=>key!=='name'&&client[key]).map(([key,label])=>`<div><dt>${label}</dt><dd>${esc(client[key])}</dd></div>`).join('');
+    body.innerHTML=`<div class="client-view-header">${clientPortrait(client)}
+      <div class="admin-actions">
+        <button type="button" class="btn btn-ghost" data-client-movements="${client.id}"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Movimientos</button>
+        <button type="button" class="btn btn-primary" data-client-edit>Editar</button>
+      </div></div>
+      <dl class="client-view-data">${data}${client.last_shipping_cost_cents?`<div><dt>Último costo de envío</dt><dd>${ctx.money(client.last_shipping_cost_cents)}</dd></div>`:''}
+      ${client.notes?`<div class="client-view-note"><dt>Nota</dt><dd>${esc(client.notes)}</dd></div>`:''}</dl>
+      <section class="client-account-activity"><h3>Cuenta y actividad en la tienda</h3><div data-client-activity aria-live="polite">Cargando actividad…</div></section>`;
+    body.querySelector('[data-client-edit]').onclick=()=>{el.close();void edit(client);};
+    el.showModal();
+    void customerActivity(body.querySelector('[data-client-activity]'),client.id);
   }
   async function edit(client=null,onSave=null){const el=dialog('clientEditDialog',client?'Editar cliente':'Agregar cliente'),body=el.querySelector('.dialog-body');body.innerHTML=`<form id="clientEditForm"><div class="form-grid">${fields.map(([key,label])=>`<label class="field">${label}<input class="input" name="${key}" value="${esc(client?.[key])}" ${key==='name'?'required maxlength="160"':'maxlength="500"'} type="${key==='email'?'email':key==='phone'?'tel':'text'}" ${key==='phone'?'placeholder="+54 9 …"':''}></label>`).join('')}<label class="field">Último costo de envío ($)<input class="input" name="shippingCost" type="number" min="0" step=".01" value="${(client?.last_shipping_cost_cents||0)/100}"></label></div>${client?`<button type="button" class="btn btn-ghost client-edit-movements" data-client-movements="${client.id}"><i class="fa-solid fa-receipt"></i> Ver movimientos y ventas · ${(client.orders||[]).length}</button>`:''}<label class="field client-note-field">Nota<textarea class="input" name="notes" rows="3" maxlength="4000">${esc(client?.notes||'')}</textarea></label><div class="admin-actions"><button type="submit" class="btn btn-primary">Guardar</button>${client?'<button type="button" class="icon-btn" data-client-delete aria-label="Eliminar cliente"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>':''}</div><p role="status" class="client-form-status"></p></form>`;
     const form=body.querySelector('form');form.onsubmit=async e=>{e.preventDefault();if(!form.reportValidity())return;const button=form.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;try{const data=Object.fromEntries(new FormData(form));data.last_shipping_cost_cents=Math.round(Number(data.shippingCost)*100);if(client)data.revision=client.revision;const result=await ctx.api('/api/admin/clients'+(client?'/'+client.id:''),{method:client?'PATCH':'POST',body:JSON.stringify(data)});if(onSave)await onSave(result.item);el.close();if($('#clientDirectoryRows'))await render();ctx.toast('Cliente guardado','success');}catch(err){form.querySelector('[role=status]').textContent=err.message;}finally{button.disabled=false;}};
     if(client)body.querySelector('[data-client-delete]').onclick=async()=>{if(!confirm('¿Eliminar este cliente del directorio?'))return;try{await ctx.api('/api/admin/clients/'+client.id,{method:'DELETE',body:JSON.stringify({revision:client.revision})});selected.delete(client.id);el.close();await render();}catch(err){ctx.toast(err.message,'error');}};
-    if(client){
-      const activity=document.createElement('section');activity.className='client-account-activity';
-      activity.innerHTML='<h3>Cuenta y actividad en la tienda</h3><div data-client-activity role="status">Cargando actividad…</div>';
-      form.querySelector('.client-note-field').before(activity);
-      void customerActivity(activity.querySelector('[data-client-activity]'),client.id);
-    }
     el.showModal();form.elements.name.focus();
   }
   const saleDate=value=>{const text=String(value||''),date=new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(text)?text:text.replace(' ','T')+'Z');return Number.isNaN(date.getTime())?'—':date.toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});};
@@ -67,7 +118,7 @@
   async function choose(onChoose){
     await load();const el=dialog('clientChooseDialog','Cliente');el.classList.add('centered-prompt');
     el.querySelector('.dialog-body').innerHTML='<div class="client-pick-search"><label><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input class="input" data-client-pick-search type="search" aria-label="Buscar cliente"></label><button type="button" class="icon-btn" data-client-pick-new title="Agregar cliente" aria-label="Agregar cliente"><i class="fa-solid fa-circle-plus"></i></button></div><div class="client-pick-list"></div>';
-    const draw=query=>{el.querySelector('.client-pick-list').innerHTML=items.filter(c=>norm([c.name,c.phone,c.email,c.address,c.locality,c.province,c.zone].join(' ')).includes(norm(query))).map(c=>`<button type="button" class="btn btn-ghost" data-client-pick="${c.id}"><strong>${esc(c.name)}</strong><span>${esc(c.phone)}</span><small>${esc([c.address,c.locality,c.province].filter(Boolean).join(' · '))}</small></button>`).join('');};draw('');
+    const draw=query=>{el.querySelector('.client-pick-list').innerHTML=items.filter(c=>norm([c.name,c.phone,c.email,c.address,c.locality,c.province,c.zone,...(c.accounts||[]).map(account=>account.email)].join(' ')).includes(norm(query))).map(c=>`<button type="button" class="btn btn-ghost" data-client-pick="${c.id}"><strong>${esc(c.name)}</strong><span>${esc(c.phone)}</span><small>${esc([c.address,c.locality,c.province].filter(Boolean).join(' · '))}</small></button>`).join('');};draw('');
     el.querySelector('input').oninput=e=>draw(e.target.value);el.addEventListener('click',async e=>{const button=e.target.closest('[data-client-pick]');if(button){try{await onChoose(items.find(c=>c.id===Number(button.dataset.clientPick)));el.close();}catch(error){ctx.toast(error.message,'error');}}if(e.target.closest('[data-client-pick-new]'))await edit(null,async client=>{await onChoose(client);el.close();});},{signal:(el._chooseController?.abort(),(el._chooseController=new AbortController()).signal)});el.showModal();el.querySelector('input').focus();
   }
   async function deleteSelected(){const chosen=visible().filter(c=>selected.has(c.id));if(!chosen.length||!confirm('¿Eliminar '+chosen.length+' clientes del directorio?'))return;const button=$('[data-client-delete-selected]');button.disabled=true;let count=0;try{for(const client of chosen){await ctx.api('/api/admin/clients/'+client.id,{method:'DELETE',body:JSON.stringify({revision:client.revision})});selected.delete(client.id);count++;}await render();ctx.toast(count+' clientes eliminados','success');}catch(error){await render();ctx.toast(error.message+(count?' · '+count+' eliminados':''),'error');}}
@@ -87,6 +138,7 @@
     el.showModal();
   }
   let bound=false;
-  function init(context){ctx=context;if(!bound){bound=true;document.addEventListener('click',async event=>{const movement=event.target.closest('[data-client-movements]'),order=event.target.closest('[data-client-order]');if(!movement&&!order)return;event.preventDefault();event.stopImmediatePropagation();try{if(movement)await movements(Number(movement.dataset.clientMovements));else await saleDetail(Number(order.dataset.clientSaleClient),order.dataset.clientOrder,Number(order.dataset.clientSaleId));}catch(error){ctx.toast(error.message,'error');}},true);document.addEventListener('input',e=>{if(e.target.matches('[data-client-filter]')){filters[e.target.dataset.clientFilter]=e.target.value;rows();}});document.addEventListener('change',e=>{if(e.target.matches('[data-client-select]')){const id=Number(e.target.dataset.clientSelect);e.target.checked?selected.add(id):selected.delete(id);rows();}});document.addEventListener('click',async e=>{try{if(e.target.closest('[data-client-delete-selected]'))await deleteSelected();if(e.target.closest('[data-client-import]'))await importContacts();if(e.target.closest('[data-client-new]'))await edit();if(e.target.closest('[data-client-edit]'))await edit(items.find(c=>c.id===Number(e.target.closest('[data-client-edit]').dataset.clientEdit)));if(e.target.closest('[data-client-select-all]')){const list=visible(),all=list.length&&list.every(c=>selected.has(c.id));selected=all?new Set():new Set(list.map(c=>c.id));rows();}if(e.target.closest('[data-client-offer]'))await offer();}catch(err){ctx.toast(err.message,'error');}});}return {render,edit,choose,linkDesign:(id,designId)=>ctx.api('/api/admin/clients/'+id+'/designs',{method:'POST',body:JSON.stringify({designId})})};}
+  function init(context){ctx=context;if(!bound){bound=true;
+    document.addEventListener('error',event=>{if(event.target.matches?.('.client-portrait img'))event.target.remove();},true);document.addEventListener('click',async event=>{const movement=event.target.closest('[data-client-movements]'),order=event.target.closest('[data-client-order]');if(!movement&&!order)return;event.preventDefault();event.stopImmediatePropagation();try{if(movement)await movements(Number(movement.dataset.clientMovements));else await saleDetail(Number(order.dataset.clientSaleClient),order.dataset.clientOrder,Number(order.dataset.clientSaleId));}catch(error){ctx.toast(error.message,'error');}},true);document.addEventListener('input',e=>{if(e.target.matches('[data-client-filter]')){filters[e.target.dataset.clientFilter]=e.target.value;rows();}});document.addEventListener('change',e=>{if(e.target.matches('[data-client-select]')){const id=Number(e.target.dataset.clientSelect);e.target.checked?selected.add(id):selected.delete(id);rows();}});document.addEventListener('click',async e=>{try{if(e.target.closest('[data-client-delete-selected]'))await deleteSelected();if(e.target.closest('[data-client-import]'))await importContacts();if(e.target.closest('[data-client-new]'))await edit();const card=e.target.closest('[data-client-view]');if(card)view(items.find(c=>Number(c.id)===Number(card.dataset.clientView)));if(e.target.closest('[data-client-select-all]')){const list=visible(),all=list.length&&list.every(c=>selected.has(c.id));selected=all?new Set():new Set(list.map(c=>c.id));rows();}if(e.target.closest('[data-client-offer]'))await offer();}catch(err){ctx.toast(err.message,'error');}});}return {render,edit,choose,linkDesign:(id,designId)=>ctx.api('/api/admin/clients/'+id+'/designs',{method:'POST',body:JSON.stringify({designId})})};}
   window.SalmosClients={init};
 })();

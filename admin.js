@@ -4234,8 +4234,9 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const key=window.SalmosProductionGallery.key;
     const query=key(state.montageSearch),terms=query?query.split(' '):[];
     const filters=state.montageFilters??=montageFilters();
-    const positions=new Map(qsa('[data-montage-filter]',host).map(row=>[row.dataset.montageFilter,row.scrollLeft]));
-    state.montageFiltersOpen??={};for(const section of qsa('[data-montage-disclosure]',host))state.montageFiltersOpen[section.dataset.montageDisclosure]=section.open;
+    const workspace=host.closest('#montageWorkspace');
+    const positions=new Map(qsa('[data-montage-filter]',workspace).map(row=>[row.dataset.montageFilter,row.scrollLeft]));
+    state.montageFiltersOpen??={};for(const section of qsa('[data-montage-disclosure]',workspace))state.montageFiltersOpen[section.dataset.montageDisclosure]=section.open;
     const left=resetScroll?0:qs('#montagePhotoTrack',host)?.scrollLeft||0;
     if(resetScroll)state.montageInlineLeft=0;
     const collections=montageCollections();
@@ -4295,8 +4296,8 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       <div class="montage-filter-pair montage-rubro-view">${montageFilterRow('section','Rubro',sections,filters.section)}${controls.view}</div>
       <div class="montage-filter-pair montage-people-models">${controls.subject}${controls.model}</div>
       ${pair(controls.kidsModel,controls.bookAudience)}
-      ${controls.collection}`;
-    qs('#montageQuickFilters',host).innerHTML=controls.fit+controls.capStyle+controls.color;
+      <div id="montageTypeFilters" class="montage-filter-pair">${controls.fit}${controls.collection}${controls.capStyle}</div>`;
+    qs('#montageToolbarColors',workspace).innerHTML=controls.color;
     qs('#montageResults',host).innerHTML=`
       ${montageBatchControls(batch,assets.length)}
       <div class="montage-gallery-heading">
@@ -4309,7 +4310,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
         <button type="button" class="gallery-arrow gallery-arrow-right" data-scroll-target="montagePhotoTrack" data-scroll-dir="1" aria-label="Fotos siguientes">›</button>
       </div>`:`<div class="notice">${batch&&!filtered?'Todos los modelos tienen un producto vinculado.':filtered||batch?'No hay fotos para estos filtros.':'Todavía no hay fotos de montaje.'}</div>`}`;
 
-    for(const row of qsa('[data-montage-filter]',host)){
+    for(const row of qsa('[data-montage-filter]',workspace)){
       const field=row.dataset.montageFilter;
       row.scrollLeft=positions.get(field)||0;
       if(field!==focusField)continue;
@@ -5289,6 +5290,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(qs('#montageFullscreenDialog')?.open||qs('#montageWorkspace',host)){renderProductionPhotos();return;}
     host.innerHTML=`<div id="montageGalleryMount"><section id="montageWorkspace" aria-label="Galería de fotos de montaje">
       <div class="production-page-toolbar montage-toolbar">
+        <div id="montageToolbarColors"></div>
         <div class="admin-actions production-page-actions">
           <button type="button" class="btn btn-ghost" id="clearMontageFiltersBtn" aria-label="Quitar todos los filtros" hidden>Quitar filtros</button>
           <button type="button" class="icon-btn" data-open-product-lists aria-label="Administrar listas de productos" title="Administrar listas de productos"><i class="fa-solid fa-text-height" aria-hidden="true"></i></button>
@@ -5296,13 +5298,10 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
           <button type="button" class="icon-btn" id="expandMontageGalleryBtn" aria-haspopup="dialog" aria-label="Ver galería a pantalla completa" title="Ver galería a pantalla completa"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
           <button type="button" class="btn btn-primary" id="newMontagePhotosBtn">+ Subir foto</button>
         </div>
+        <label class="montage-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input class="input" type="search" id="montagePhotoSearch" aria-label="Buscar fotos de montaje" placeholder="Buscar fotos" value="${escapeHtml(state.montageSearch||'')}"></label>
       </div>
       <div id="productionPhotosGallery">
         <div id="montageMainFilters"></div>
-        <div class="montage-quick-row">
-          <div id="montageQuickFilters" class="montage-filter-pair"></div>
-          <label class="montage-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input class="input" type="search" id="montagePhotoSearch" aria-label="Buscar fotos de montaje" placeholder="Buscar fotos" value="${escapeHtml(state.montageSearch||'')}"></label>
-        </div>
         <div id="montageResults"></div>
       </div>
     </section></div>`;

@@ -212,8 +212,7 @@
     if(state.selectedProduct)renderProductModal();
   }
   function initTheme() {
-    // SALMOS siempre abre en oscuro. El usuario puede cambiar a claro durante la sesión.
-    setTheme('dark');
+    setTheme('light');
   }
 
 
@@ -354,6 +353,10 @@
       await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
       await auth.getRedirectResult().catch(()=>null);
       auth.onAuthStateChanged(async user=>{
+        if(state.auth.user?.uid!==user?.uid){
+          setAccountPhoto(null);
+          state.auth.profile=null;
+        }
         state.auth.user=user||null;
         state.auth.ready=true;
         window.SalmosStoreShipping?.refreshRequest();
@@ -382,18 +385,20 @@
     return state.auth.user.getIdToken(force);
   }
   async function authApi(path, options={}) {
+    const {responseType,...request}=options;
     const token=await currentIdToken();
     if(!token) throw new Error('Ingresá con Google para usar esta función.');
     const headers=new Headers(options.headers||{});
     headers.set('Authorization',`Bearer ${token}`);
     headers.set('X-Salmos-Checkout-Token', state.checkoutToken);
     if(!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) headers.set('Content-Type','application/json');
-    let res=await fetch(apiUrl(path),{...options,headers});
+    let res=await fetch(apiUrl(path),{...request,headers});
     if(res.status===401){
       const refreshed=await currentIdToken(true);
       headers.set('Authorization',`Bearer ${refreshed}`);
-      res=await fetch(apiUrl(path),{...options,headers});
+      res=await fetch(apiUrl(path),{...request,headers});
     }
+    if(res.ok&&responseType==='blob')return res.blob();
     const text=await res.text();let data=null;try{data=text?JSON.parse(text):null}catch{data={message:text}};
     if(!res.ok) throw new Error(data?.error||data?.message||`Error ${res.status}`);
     return data;
@@ -412,11 +417,22 @@
     return [...byId.values()];
   }
   async function loadAccountData(mergeCart=true) {
+    const uid=state.auth.user?.uid;
     const d=await authApi('/api/account/bootstrap');
+    if(state.auth.user?.uid!==uid)return;
     state.auth.profile=d.user||{};
     state.auth.favoriteIds=new Set((d.favoriteIds||[]).map(Number));
     state.auth.addresses=d.addresses||[];
     state.auth.orders=d.orders||[];
+    if(!state.auth.profile.has_avatar_photo)setAccountPhoto(null);
+    else if(!state.auth.avatarUrl){
+      try{
+        const photo=await authApi('/api/account/avatar',{responseType:'blob'});
+        if(state.auth.user?.uid===uid&&state.auth.profile?.has_avatar_photo&&!state.auth.avatarUrl)
+          setAccountPhoto(photo);
+      }catch(error){console.warn('Foto de perfil sin cargar',error);}
+    }
+    if(state.auth.user?.uid!==uid)return;
     if(mergeCart){
       const merged=mergeCarts(state.cart,d.cart||[]);
       state.cart=merged;saveCart(false);
@@ -475,7 +491,7 @@
   function renderAuthButtons() {
     const host=qs('#accountButtonContent'), badge=qs('#favoritesBadge');
     if(host){
-      if(state.auth.user?.photoURL) host.innerHTML=`<img class="account-avatar-small" src="${escapeHtml(state.auth.user.photoURL)}" alt="">`;
+      if(accountPortrait()) host.innerHTML=`<img class="account-avatar-small" src="${escapeHtml(accountPortrait())}" alt="">`;
       else host.innerHTML=`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>`;
     }
     const favoritesBtn=qs('#favoritesBtn');if(favoritesBtn)favoritesBtn.classList.toggle('hidden',!state.auth.user);
@@ -493,6 +509,64 @@
     </div>`;
   }
   function statusLabel(s){return ({pending:'Pendiente',paid:'Pagado',rejected:'Rechazado',refunded:'Reintegrado',cancelled:'Cancelado',new:'Nuevo',preparing:'Preparando',ready:'Listo',on_the_way:'En camino',delivered:'Entregado'})[s]||s||'—'}
+  const accountAvatars={varon:'Varón chibi',mujer:'Mujer chibi'};
+  function setAccountPhoto(blob){
+    if(state.auth.avatarUrl)URL.revokeObjectURL(state.auth.avatarUrl);
+    state.auth.avatarUrl=blob?URL.createObjectURL(blob):'';
+  }
+  function accountPortrait(){
+    if(!state.auth.user)return '';
+    const choice=state.auth.profile?.avatar_choice;
+    return state.auth.avatarUrl||(Object.hasOwn(accountAvatars,choice)?`avatars/${choice}.webp`:'')||state.auth.user.photoURL||'';
+  }
+  function avatarControls(){
+    const p=state.auth.profile||{};
+    const portrait=accountPortrait();
+    return `<div class="account-identity">
+      ${portrait?`<img src="${escapeHtml(portrait)}" alt="">`:''}
+      <div><strong>${escapeHtml(p.display_name||state.auth.user.displayName||'Cliente SALMOS')}</strong><small>${escapeHtml(state.auth.user.email||'')}</small></div>
+    </div><fieldset class="account-avatar-controls">
+      <legend>Foto de perfil</legend>
+      <button type="button" class="btn btn-ghost" id="selectProfilePhoto">Subir foto</button>
+      <input type="file" id="uploadProfilePhoto" accept="image/jpeg,image/png,image/webp" hidden>
+      ${Object.entries(accountAvatars).map(([key,label])=>`<button type="button" class="btn btn-ghost" data-avatar-choice="${key}" title="${label}" aria-label="${label}" aria-pressed="${p.avatar_choice===key}"><img src="avatars/${key}.webp" alt=""></button>`).join('')}
+      ${p.has_avatar_photo||p.avatar_choice?`<button type="button" class="btn btn-ghost" data-avatar-choice="" title="Usar el perfil de Google">Usar perfil de Google</button>`:''}
+    </fieldset>`;
+  }
+  async function resizeProfilePhoto(file){
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>15*1024*1024)
+      throw new Error('Elegí una foto JPG, PNG o WebP de hasta 15 MB.');
+    const image=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=320;
+    const ctx=canvas.getContext('2d',{alpha:false}),side=Math.min(image.width,image.height);
+    try{
+      ctx.fillStyle='#f5ebdf';
+      ctx.fillRect(0,0,320,320);
+      ctx.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,320,320);
+      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('No se pudo preparar la foto.')),'image/jpeg',.87));
+    }finally{image.close();}
+  }
+  async function saveAvatar({choice,file}){
+    const uid=state.auth.user?.uid,controls=qs('#accountAvatarProfile');
+    if(!uid||state.auth.savingAvatar)return;
+    state.auth.savingAvatar=true;
+    const disable=value=>controls?.querySelectorAll('button').forEach(b=>{b.disabled=value;});
+    disable(true);
+    try{
+      const photo=file?await resizeProfilePhoto(file):null;
+      if(state.auth.user?.uid!==uid)return;
+      const meta=await authApi('/api/account/avatar',{method:'PUT',body:photo||JSON.stringify({choice}),
+        headers:{'Content-Type':photo?'image/jpeg':'application/json'}});
+      if(state.auth.user?.uid!==uid)return;
+      Object.assign(state.auth.profile??={},meta);
+      setAccountPhoto(photo);
+      renderAuthButtons();
+      const profile=qs('#accountAvatarProfile');if(profile)profile.innerHTML=avatarControls();
+      toast('Perfil actualizado','success');
+    }catch(error){toast(error.message||'No se pudo actualizar la foto.','error');}
+    finally{state.auth.savingAvatar=false;disable(false);}
+  }
   function renderAccountPanel() {
     const host=qs('#accountContent');if(!host)return;
     if(!state.auth.ready){host.innerHTML='<div class="empty-state"><strong>Cargando acceso...</strong></div>';return;}
@@ -508,7 +582,7 @@
     const u=state.auth.user,p=state.auth.profile||{};
     let content='';
     if(state.accountTab==='profile') content=`<div class="account-profile">
-      <div class="account-identity">${u.photoURL?`<img src="${escapeHtml(u.photoURL)}" alt="">`:''}<div><strong>${escapeHtml(p.display_name||u.displayName||'Cliente SALMOS')}</strong><small>${escapeHtml(u.email||'')}</small></div></div>
+      <div id="accountAvatarProfile">${avatarControls()}</div>
       <div class="field"><label>Nombre y apellido</label><input class="input" id="accountName" value="${escapeHtml(p.display_name||u.displayName||'')}"></div>
       <div class="field"><label>WhatsApp</label><input class="input" id="accountPhone" inputmode="tel" value="${escapeHtml(p.phone||'')}"></div>
       <button class="btn btn-primary full" id="saveProfileBtn">Guardar mis datos</button>
@@ -2583,12 +2657,20 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(e.key==='Escape' && qs('#productImageViewer')?.classList.contains('open')){closeProductImageViewer();return;}
       if(e.target?.id==='couponInput' && e.key==='Enter'){e.preventDefault();applyCouponCode();}
     });
+    document.addEventListener('change',e=>{
+      if(e.target.id==='uploadProfilePhoto'&&e.target.files[0]){
+        const file=e.target.files[0];e.target.value='';
+        void saveAvatar({file});
+      }
+    });
 
     document.addEventListener('click', async e => {
       const sf=e.target.closest('[data-share-flyer]');if(sf){e.preventDefault();await shareFlyer(sf.dataset.shareFlyer);return;}
       const fav=e.target.closest('[data-favorite-product]');if(fav){e.preventDefault();e.stopPropagation();await toggleFavorite(fav.dataset.favoriteProduct);return;}
       if(e.target.id==='googleSignInBtn'||e.target.id==='checkoutGoogleBtn'){await signInGoogle();return;}
       if(e.target.id==='signOutBtn'){await signOutGoogle();return;}
+      if(e.target.id==='selectProfilePhoto'){qs('#uploadProfilePhoto')?.click();return;}
+      const avatar=e.target.closest('[data-avatar-choice]');if(avatar){await saveAvatar({choice:avatar.dataset.avatarChoice});return;}
       const tab=e.target.closest('[data-account-tab]');if(tab){state.accountTab=tab.dataset.accountTab;renderAccountPanel();return;}
       if(e.target.id==='saveProfileBtn'){try{await saveProfile()}catch(err){toast(err.message,'error')}return;}
       if(e.target.id==='validateSaveAddressBtn'){await validateAndSaveAddress();return;}

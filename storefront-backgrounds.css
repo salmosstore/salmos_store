@@ -64,3 +64,13 @@ body:not(.store-home-view):not(.wholesale-view) .storefront-page-offer,.store-or
 .storefront :is(.home-product-photo[data-photo-background="none"],.product-card[data-photo-background="none"]>.product-media,.wholesale-product-image[data-photo-background="none"])::after{
   content:"";position:absolute;inset:auto 0 0;height:16px;background:linear-gradient(transparent,var(--product-caption-surface));pointer-events:none
 }
+
+.account-avatar-controls {
+  display:flex; flex-wrap:wrap; align-items:center; gap:.45rem;
+  min-width:0; margin:.55rem 0 1rem; padding:.5rem .65rem .65rem;
+  border:1px solid var(--line); border-radius:.75rem;
+}
+.account-avatar-controls legend { padding:0 .25rem; font-size:.8rem; }
+.account-avatar-controls [data-avatar-choice]:has(img) { width:2.6rem; height:2.6rem; padding:2px; border-radius:50%; }
+.account-avatar-controls [data-avatar-choice][aria-pressed="true"] { outline:2px solid currentColor; outline-offset:1px; }
+.account-avatar-controls img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }

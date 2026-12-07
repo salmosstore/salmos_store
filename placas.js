@@ -8,18 +8,24 @@
   function device(){try{let id=localStorage.getItem('salmos-plate-device');if(!id){id=crypto.randomUUID();localStorage.setItem('salmos-plate-device',id);}return id;}catch{return sessionDevice;}}
   const sessionDevice=crypto.randomUUID();
   function fileDownload(file){const url=URL.createObjectURL(file),a=el('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
-  function modal(title){const d=el('dialog','plate-viewer515'),head=el('header'),h=el('h2','',title),close=btn('×',()=>d.close());close.setAttribute('aria-label','Cerrar');head.append(h,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;}
+  function modal(title,modifier=''){
+    const d=el('dialog','plate-viewer515'+(modifier?' '+modifier:'')),head=el('header'),h=el('h2','',title),close=btn('×',()=>d.close());
+    h.id='plate-title-'+crypto.randomUUID();
+    d.setAttribute('aria-labelledby',h.id);close.setAttribute('aria-label','Cerrar');head.append(h,close);d.append(head);d.onclose=()=>d.remove();document.body.append(d);d.showModal();return d;
+  }
   function statText(d){return `${Number(d.downloads)||0} descargas · ${Number(d.shares)||0} compartidas · ${Number(d.devices)||0} dispositivos`;}
   function plateSupport(item,dialog,getView){
     const aliasValue='salmos.store',support=el('section','plate-support515'),follow=el('a','','Seguir en Instagram');
     follow.href='https://www.instagram.com/salmos_store/';follow.target='_blank';follow.rel='noopener noreferrer';
+    const alias=btn('Alias: '+aliasValue,()=>openSupport(item,dialog,getView,aliasValue));
+    alias.setAttribute('aria-haspopup','dialog');
+    support.append(el('p','','Si esta placa te acompañó, podés apoyar a SALMOS.'),follow,alias);
+    return support;
+  }
+  function openSupport(item,plate,getView,aliasValue){
+    const dialog=modal('Apoyar a SALMOS','plate-support-dialog');
     const choices=el('div','plate-support-choices'),form=el('form','plate-support-payment'),status=el('p','plate-support-status');
-    choices.hidden=form.hidden=true;status.setAttribute('role','status');
-    const alias=btn('Alias: '+aliasValue,()=>{
-      choices.hidden=!choices.hidden;alias.setAttribute('aria-expanded',String(!choices.hidden));
-      if(choices.hidden)form.hidden=true;
-    });
-    alias.setAttribute('aria-expanded','false');
+    form.hidden=true;status.setAttribute('role','status');
     const copy=btn('Copiar alias',async()=>{
       try{await navigator.clipboard.writeText(aliasValue);status.textContent='Alias copiado.';}
       catch{status.textContent='Alias para transferencias: '+aliasValue;}
@@ -39,26 +45,26 @@
           body:JSON.stringify({amountCents:cents,id:item.id,view:getView()})});
         const url=new URL(result.initPoint);
         if(!['https://www.mercadopago.com.ar','https://www.mercadopago.com'].includes(url.origin)||url.username||url.password)throw Error('No se recibió un enlace válido. Podés copiar el alias para transferir.');
-        if(dialog.open)location.assign(url.href);
+        if(dialog.open&&plate.open)location.assign(url.href);
       }catch(error){status.textContent=error.message;}finally{submit.disabled=false;}
     };
-    choices.append(copy,pay,form);
-    support.append(el('p','','Si esta placa te acompañó, podés apoyar a SALMOS.'),follow,alias,choices,status);
-    return support;
+    choices.append(copy,pay);
+    dialog.append(el('p','plate-support-alias',aliasValue),choices,form,status);
+    copy.focus();
   }
   async function open(item,{admin=false,viewId=item.viewId}={}){
-    const mediaType=String(item.mime_type||'image/png'),isVideo=mediaType.startsWith('video/'),isPdf=mediaType.includes('pdf'),d=modal(item.title||'Imagen de SALMOS'),image=el(isVideo?'video':isPdf?'iframe':'img','plate-full-image515'),actions=el('div','plate-actions515'),stats=el('p','plate-stats515'),personal=el('small','plate-personal515'),status=el('p','plate-status515');image.src=item.url;if(isVideo){image.controls=true;image.playsInline=true;}if(isPdf)image.title=item.title||'Flyer';image.alt=item.reference||item.title||'Placa de SALMOS';stats.textContent=statText(item);status.setAttribute('role','status');
+    const mediaType=String(item.mime_type||'image/png'),isVideo=mediaType.startsWith('video/'),isPdf=mediaType.includes('pdf'),d=modal(item.title||'Imagen de SALMOS'),image=el(isVideo?'video':isPdf?'iframe':'img','plate-full-image515'),actions=el('div','plate-actions515'),stats=el('p','plate-stats515'),status=el('p','plate-status515');image.src=item.url;if(isVideo){image.controls=true;image.playsInline=true;}if(isPdf)image.title=item.title||'Flyer';image.alt=item.reference||item.title||'Placa de SALMOS';stats.textContent=statText(item);status.setAttribute('role','status');
     const versions=[item,...(item.views||[])];let current=versions.find(v=>v.viewId===viewId)||item,file,fetchTurn=0;
     const support=plateSupport(item,d,()=>current!==item?current.viewId:undefined);
-    const record=async kind=>{if(admin)return;try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),event:crypto.randomUUID(),kind})});Object.assign(item,data);stats.textContent=statText(data);personal.textContent=`Desde este dispositivo: ${data.mine?.downloads||0} descargas · ${data.mine?.shares||0} compartidas`;document.querySelectorAll('[data-plate-count="'+item.id+'"]').forEach(e=>e.textContent=statText(data));}catch{status.textContent='La imagen está disponible; el contador no pudo actualizarse.';}};
-    const download=btn('Descargar',()=>{if(file){fileDownload(file);void record('download');}}),share=btn('Compartir',()=>{if(!file)return;if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){navigator.share({files:[file]}).then(()=>record('share')).catch(e=>{if(e.name!=='AbortError')status.textContent='No se pudo compartir la imagen.';});}else{window.open('https://wa.me/?text='+encodeURIComponent((item.reference||item.title||'Placa de SALMOS')+' '+new URL('/?'+(item.kind==='flyer'?'flyer=':'placa=')+item.id+(current!==item?'&vista='+encodeURIComponent(current.viewId):''),location.origin).href),'_blank','noopener');void record('share');}});download.disabled=share.disabled=true;actions.append(download,share);d.append(image,actions,stats,personal,support,status);
+    const record=async kind=>{if(admin)return;try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device:device(),event:crypto.randomUUID(),kind})});Object.assign(item,data);stats.textContent=statText(data);document.querySelectorAll('[data-plate-count="'+item.id+'"]').forEach(e=>e.textContent=statText(data));}catch{status.textContent='La imagen está disponible; el contador no pudo actualizarse.';}};
+    const download=btn('Descargar',()=>{if(file){fileDownload(file);void record('download');}}),share=btn('Compartir',()=>{if(!file)return;if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){navigator.share({files:[file]}).then(()=>record('share')).catch(e=>{if(e.name!=='AbortError')status.textContent='No se pudo compartir la imagen.';});}else{window.open('https://wa.me/?text='+encodeURIComponent((item.reference||item.title||'Placa de SALMOS')+' '+new URL('/?'+(item.kind==='flyer'?'flyer=':'placa=')+item.id+(current!==item?'&vista='+encodeURIComponent(current.viewId):''),location.origin).href),'_blank','noopener');void record('share');}});download.disabled=share.disabled=true;actions.append(download,share);d.append(image,actions,stats,support,status);
     const gallery=el('div','plate-views519');
     if(versions.length>1){versions.forEach((v,index)=>{const b=btn('Vista '+(index+1),()=>void pick(v));const thumb=el('img');thumb.src=v.thumb||v.url;thumb.alt='';b.prepend(thumb);gallery.append(b);});image.after(gallery);}
     async function pick(next){const ticket=++fetchTurn;current=next;file=null;download.disabled=share.disabled=true;image.src=next.url;
       [...gallery.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(versions[i]===next)));
       try{const response=await fetch(next.url,{credentials:'include'});if(!response.ok)throw Error('No se pudo preparar la placa.');const blob=await response.blob();if(ticket!==fetchTurn||!d.open)return;file=new File([blob],(item.reference||item.title||'SALMOS').replace(/[<>:"/\\|?*]/g,'-')+(isVideo?'.mp4':isPdf?'.pdf':mediaType.includes('jpeg')?'.jpg':mediaType.includes('webp')?'.webp':'.png'),{type:mediaType});download.disabled=share.disabled=false;status.textContent='';}catch(e){if(ticket===fetchTurn)status.textContent=e.message;}}
     void pick(current);
-    if(!admin)try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/stats?device='+encodeURIComponent(device()));stats.textContent=statText(data);personal.textContent=`Desde este dispositivo: ${data.mine?.downloads||0} descargas · ${data.mine?.shares||0} compartidas`;}catch{}
+    if(!admin)try{const data=await api('/api/placas/'+(item.counterId||item.id)+'/stats');stats.textContent=statText(data);}catch{}
     return d;
   }
   async function save(file,metadata,{api:request=api,media={},parent}={}){
