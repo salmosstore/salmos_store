@@ -90,7 +90,8 @@ def start(ctx, handler):
                      'caption':query.get('caption',['Pop rock, electric rhythm guitars, acoustic drum kit, clear steady backbeat, bass guitar'])[0][:1200],
                      'bpm':round(bpm) if bpm is not None else None,'models':str(model_directory(ctx.DATA)),
                      'aceRoot':str(root) if root else '', 'instrument':query.get('instrument',['kick'])[0],
-                     'name':query.get('name',['Instrumento añadido'])[0][:100]}
+                     'name':query.get('name',['Instrumento añadido'])[0][:100],
+                     'variant':max(0,int(query.get('variant',['0'])[0]))%8}
             if query.get('events'):
                 events=json.loads(query['events'][0])
                 if not isinstance(events,list) or len(events)>4000 or any(type(at) not in (int,float) or not 0<=at<=600 for at in events):raise ValueError('Revisá los tiempos de la capa de referencia.')

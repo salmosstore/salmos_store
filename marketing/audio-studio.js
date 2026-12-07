@@ -5,10 +5,10 @@
   const audioTypes={aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
     opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',aif:'audio/aiff',aiff:'audio/aiff'};
   const audioName=file=>file.name.replace(/\.[^.]+$/,'').trim().slice(0,100)||'Audio subido';
-  const launcherFile='INICIAR_SALMOS.bat?v=28.25';
+  const launcherFile='INICIAR_SALMOS.bat?v=28.26';
   const maxSongDuration=600;
   const durationChoices=[10,15,20,30,45,60,90,120,150,180,240,300,360,600];
-  const songApiVersion=20;
+  const songApiVersion=20,productionVersion=27;
   const connectionAttempts=2;
   const lyricWords=text=>(text||'').replace(/\[[^\]\n]*\]/g,'').match(/[\p{L}\p{N}]+/gu)||[];
   const trackLyrics=track=>track.request?.lyrics??track.lyrics??'';
@@ -1072,14 +1072,14 @@
       const related=[...libraryEntries.values()].filter(t=>(t.request?.trialGroup||t.request?.uploadRootId||t.id)===group);
       const nextTrialIndex=Math.max(0,...related.map(t=>Number(t.request?.trialIndex)||(!t.uploadKind&&!t.request?.voiceOnly&&!t.request?.uploadRootId?1:0)))+1;
       async function discardProductions(){productionCancelled=true;await Promise.allSettled([...productionJobs].map(id=>api('/production/discard/'+id,{method:'POST'},15000)));productionJobs.clear();void initiator.check();}
-      async function produce({mode,blob,style,instrument,bpm,events,report}){
+      async function produce({mode,blob,style,instrument,bpm,events,variant=0,report}){
         productionCancelled=false;
         const status=await connect();
-        if(!(status.songApi>=26)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
+        if(!(status.songApi>=productionVersion)||!status.productionReady)throw Error('Abrí el iniciador actualizado para preparar la producción por capas.');
         const id=newId();productionJobs.add(id);
         const wav=tools.waveBlob(await stereoAudio(blob));
         if(productionCancelled)throw Error('Producción cancelada.');
-        const query=new URLSearchParams({id,mode,style,caption:(genres[style]?.[1]||'Pop rock with electric rhythm guitar, bass guitar and acoustic drum kit')+'. Instrumental accompaniment of the source recording. Keep its tempo, rhythm and phrase timing. No singing, no spoken words, no added vocal effects.',...(instrument?{instrument}:{}),...(bpm?{bpm:String(bpm)}:{}),...(events?{events:JSON.stringify(events)}:{})});
+        const query=new URLSearchParams({id,mode,style,variant:String(variant),caption:(genres[style]?.[1]||'Pop rock with electric rhythm guitar, bass guitar and acoustic drum kit')+'. Instrumental accompaniment of the source recording. Keep its tempo, rhythm and phrase timing. No singing, no spoken words, no added vocal effects.',...(instrument?{instrument}:{}),...(bpm?{bpm:String(bpm)}:{}),...(events?{events:JSON.stringify(events)}:{})});
         const connectionPending='La conexión local se interrumpió. Consultando el mismo pedido…';
         let result,confirmed=false,misses=0;
         try{
@@ -1125,7 +1125,7 @@
       await window.SalmosSongEditor.open({track:source,blob:source.blob,originalBlob:original.blob,tools,reel,trim,
         hasUploadedSource:uploadRoots([...libraryEntries.values(),source]).has(String(source.id)),
         trialGroup:group,nextTrialIndex,
-        productionReadiness(){const data=initiator.data,updated=data?.songApi>=26,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
+        productionReadiness(){const data=initiator.data,updated=data?.songApi>=productionVersion,ready=updated&&data.setup?.state==='ready'&&data.productionReady&&!data.voiceStage&&!data.wanBusy&&data.job?.state!=='running'&&data.productionJob?.state!=='running';return {modelReady:data?.productionModelReady,download:!updated||data.setup?.state==='ready'&&!data.productionReady,separate:!!ready,generate:!!(ready&&data.installed&&!data.missingCheckpoints?.length&&!data.externalBusy),help:!updated?'Descargá y abrí el iniciador actualizado.':!data.productionReady?'El iniciador está preparando la producción por capas.':data.productionJob?.message||data.voiceStage||'Esperá a que el iniciador indique SALMOS listo.'};},
         onReadProductionLog:id=>api('/production/logs/'+id,{cache:'no-store'}),onProduce:produce,onCancelProduction:discardProductions,onDiscardProduction:discardProductions,
         onRenderProduction:async archive=>(await request('/production/mix',{method:'POST',headers:{'Content-Type':'application/zip'},body:archive},180000)).blob(),
         loadProduction:async()=>{

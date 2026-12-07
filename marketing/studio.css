@@ -880,3 +880,21 @@ dialog.song-editor{
   .production-reels .placed-music-timeline515 { grid-template-columns:auto minmax(0,1fr); }
   .production-reels .placed-music-timeline515 output { grid-column:2; }
 }
+
+.production-reels #wanStoryShot {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px 12px;
+  border:1px solid var(--production-line); border-radius:10px; padding:10px 12px;
+}
+.production-reels #wanStoryShot[hidden] { display:none; }
+#wanStoryShot p { margin:0; grid-row:2; }
+#wanStoryShot button { grid-column:2; grid-row:1/3; }
+.production-reels .scene-list .story-empty-shot { min-height:58px; align-content:center; }
+.story-media-dialog .story-media-direction { margin:.3rem 0 1rem; }
+.story-media-dialog .source-grid { margin:.55rem 0; max-height:45dvh; overflow:auto; }
+.story-media-dialog .source-grid button { min-width:0; overflow-wrap:anywhere; }
+.story-media-dialog .source-grid button img { display:block; width:100%; object-fit:contain; aspect-ratio:1; }
+.story-media-dialog output { display:block; }
+@media(max-width:640px){
+  .production-reels #wanStoryShot { grid-template-columns:minmax(0,1fr); }
+  #wanStoryShot button { grid-column:1; grid-row:auto; justify-self:start; }
+}

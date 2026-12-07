@@ -173,7 +173,7 @@ def run(folder):
             layers=[{**detail,'file':filename,'key':'follow','name':request.get('name','Instrumento añadido')}]
         elif mode=='backing':
             layers,request['bpm'],tempo_estimated=render_sampled_layers(
-                source,folder,Path(__file__).with_name('instrumentos.zip'),ffmpeg_path(),request['style'],report)
+                source,folder,Path(__file__).with_name('instrumentos.zip'),ffmpeg_path(),request['style'],report,request.get('variant',0))
         elif mode=='split':
             layers=split_layers(source,folder,request['models'],report)
             if not layers:raise RuntimeError('No se distinguieron instrumentos en el resultado. Tu audio se conservó.')
