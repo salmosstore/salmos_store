@@ -30,8 +30,15 @@
     +'misaligned eyes, uncanny stare, mouth deformity, talking, added teeth, extra fingers, unreadable print, '
     +'changing artwork, flickering, background texture, artifacts, camera shake';
   const json=data=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const productMotion='Conservá el encuadre, el color y el diseño exacto del producto. Hacé un acercamiento de cámara muy leve y parejo.';
+  const defaultMovements=new Map(Object.values(modelMoves).map(([,es,en])=>[es,en]));
+  defaultMovements.set(productMotion,'Keep the original framing, colors and exact artwork. Very gentle, even camera push-in.');
+  for(const story of window.SalmosStories||[]){
+    for(const shot of story.shots)if(shot.prompt&&shot.promptEn)defaultMovements.set(shot.prompt,shot.promptEn);
+  }
+  const defaultSpanish=new Map([...defaultMovements].map(([es,en])=>[en,es]));
 
-  function install({host,helperFetch,notify,capture,preview,use,trim,paintKeyed,sceneNumber,closePreview,purge}){
+  function install({host,helperFetch,notify,capture,preview,use,trim,paintKeyed,sceneNumber,closePreview,purge,copyText,onPrompt}){
     host.classList.add('wan-studio');
     host.innerHTML=`<div class="wan-connection">
         <a class="button" data-launcher download="INICIAR_SALMOS.bat">Descargar iniciador</a>
@@ -41,7 +48,18 @@
         <button data-type="model" aria-pressed="true">Personas y tela · WanGP</button><button data-type="camera" aria-pressed="false">Cámara · rápido</button>
       </div></div>
       <div class="wan-move-presets" data-presets></div>
-      <div class="wan-config"><label data-prompt-box>Qué querés que pase<textarea id="wanPrompt" rows="2" maxlength="1400"></textarea></label>
+      <div class="wan-prompts">
+        <div class="wan-prompt">
+          <label for="wanImagePrompt">Prompt de imagen</label>
+          <button type="button" data-copy-image aria-label="Copiar prompt de imagen" title="Copiar prompt de imagen"><i class="fa-solid fa-copy salmos-action-icon" aria-hidden="true"></i></button>
+          <textarea id="wanImagePrompt" rows="3" maxlength="1400" placeholder="Describí la imagen de referencia de esta escena."></textarea>
+        </div>
+        <div class="wan-prompt" data-prompt-box>
+          <label for="wanPrompt">Prompt de movimiento</label>
+          <textarea id="wanPrompt" rows="3" maxlength="1400" placeholder="Describí qué se mueve y cómo."></textarea>
+        </div>
+      </div>
+      <div class="wan-config">
         <label data-quality-box>Tiempo y detalle<select data-quality><option value="fast">Rápido</option><option value="detail">Más detalle</option></select></label>
         <label class="wan-eye-option" data-eyes-box><input type="checkbox" data-eyes> Estabilizar la mirada</label>
       </div>
@@ -53,9 +71,9 @@
       <div id="wanClips" class="wan-results"></div>`;
     const find=selector=>host.querySelector(selector),status=find('#wanState'),progress=find('#wanProgress');
     const generate=find('#wanGenerate'),cancel=find('#wanCancel'),context=find('[data-origin]');
-    const prompt=find('#wanPrompt'),keepEyes=find('[data-eyes]');
+    const prompt=find('#wanPrompt'),imagePrompt=find('#wanImagePrompt'),keepEyes=find('[data-eyes]');
     find('[data-launcher]').href=window.SalmosAudioStudio.launcherFile;
-    let mode='model',picked='still',data=null,latestId='',checking=false,busy=false,poll=0,connectingUntil=0,librarySeq=0;
+    let mode='model',cameraPreset='push',scene,translator,data=null,latestId='',checking=false,busy=false,poll=0,connectingUntil=0,librarySeq=0;
     const asJSON=async(path,options,timeout)=>(await helperFetch('/api/wan'+path,options,timeout)).json();
     const ready=()=>data?.wanApi>=2&&data.setup?.state==='ready'&&(mode==='camera'?data.camera:data.compatible);
     function controls(){
@@ -68,16 +86,21 @@
         input.disabled=busy||data?.job?.state==='running';
       }
     }
-    function choose(value){
-      picked=value;
+    function syncPresets(){
       for(const button of host.querySelectorAll('[data-wan-preset]')){
-        const selected=button.dataset.wanPreset===picked;
+        const choice=button.dataset.wanPreset;
+        const selected=mode==='camera'?choice===cameraPreset:prompt.value===modelMoves[choice][1];
         button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));
       }
-      if(mode==='model'){
+    }
+    function choose(value){
+      if(mode==='camera')cameraPreset=value;
+      else {
         const [,description,,eyes]=modelMoves[value];
         prompt.value=description;keepEyes.checked=eyes;
+        onPrompt(scene,'aiPrompt',prompt.value);
       }
+      syncPresets();
     }
     function showPresets(){
       const presets=find('[data-presets]');presets.replaceChildren();
@@ -87,7 +110,40 @@
         button.textContent=mode==='camera'?value:value[0];button.onclick=()=>choose(key);presets.append(button);
       }
       for(const key of ['prompt','quality','eyes'])find('[data-'+key+'-box]').hidden=mode==='camera';
-      choose(mode==='camera'?'push':'still');controls();
+      syncPresets();controls();
+    }
+    function showScene(selected,{image,motion}){
+      if(selected===scene)return;
+      scene=selected;
+      imagePrompt.value=image||'';
+      const initial=motion??(selected.storyShot?productMotion:modelMoves.still[1]);
+      prompt.value=defaultSpanish.get(initial)||initial;
+      keepEyes.checked=Object.values(modelMoves).find(([,es])=>es===prompt.value)?.[3]??true;
+      syncPresets();
+    }
+    prompt.oninput=()=>{onPrompt(scene,'aiPrompt',prompt.value);syncPresets();};
+    imagePrompt.oninput=()=>onPrompt(scene,'imagePrompt',imagePrompt.value);
+    find('[data-copy-image]').onclick=()=>{if(imagePrompt.value.trim())void copyText(imagePrompt.value.trim());};
+
+    async function englishMotion(text){
+      if(defaultMovements.has(text))return defaultMovements.get(text);
+      if(!window.Translator?.create)
+        throw Error('La traducción local no está disponible en este navegador. Abrí Chrome de escritorio o elegí un movimiento sugerido.');
+      const controller=new AbortController(),signal=controller.signal;
+      const timeout=setTimeout(()=>controller.abort(),120000);
+      status.textContent='Traduciendo el movimiento al inglés…';
+      try{
+        translator??=await window.Translator.create({sourceLanguage:'es',targetLanguage:'en',signal,
+          monitor:monitor=>monitor.addEventListener('downloadprogress',event=>{
+            status.textContent='Preparando el traductor de Chrome · '+Math.round(event.loaded*100)+' %';
+          })});
+        const translated=(await translator.translate(text,{signal})).trim();
+        if(!translated)throw Error('Traducción vacía.');
+        return translated;
+      }catch{
+        translator?.destroy?.();translator=null;
+        throw Error('Chrome no pudo preparar la traducción. Reintentá o elegí un movimiento sugerido.');
+      }finally{clearTimeout(timeout);}
     }
     for(const button of host.querySelectorAll('[data-type]'))button.onclick=()=>{
       mode=button.dataset.type;
@@ -200,17 +256,21 @@
     find('[data-clips]').onclick=()=>loadClips();
     generate.onclick=async()=>{
       if(!ready()||busy||data?.job?.state==='running')return;
-      busy=true;controls();status.textContent='Preparando la foto de la escena…';
+      const selected=scene,camera=mode==='camera',text=prompt.value.trim();
+      if(!camera&&text.length<5){status.textContent='Describí el movimiento que querés generar.';return;}
+      busy=true;controls();
       try{
-        const ref=await capture();
+        // Chrome can require the current click for the first language download.
+        const base=camera?'':await englishMotion(text);
+        status.textContent='Preparando la foto de la escena…';
+        const ref=await capture(selected);
         context.textContent=ref.sceneTitle;
-        const movement=mode==='camera'?cameraMoves[picked]:modelMoves[picked][0];
-        const base=mode==='camera'?'':prompt.value.trim()===modelMoves[picked][1]?modelMoves[picked][2]:prompt.value.trim();
-        if(mode==='model'&&base.length<5)throw Error('Describí el movimiento que querés generar.');
+        const preset=camera?cameraPreset:Object.keys(modelMoves).find(k=>modelMoves[k][1]===text)||'still';
+        const movement=camera?cameraMoves[preset]:text===modelMoves[preset][1]?modelMoves[preset][0]:'Movimiento';
         const backdrop=ref.keyColor?' Keep the perfectly uniform '+keyedBackdrops[ref.keyColor]+' background.':' Preserve the original background.';
         const positive=base+' Same identity and eye color, natural pupils and subtle catchlights. Preserve the exact garment and artwork. Fixed framing.'+backdrop;
-        data=await asJSON('/generate',json({...ref,name:movement+' · '+ref.sceneTitle,preset:picked,camera:mode==='camera'?picked:'',
-          prompt:positive,negative,preserveEyes:mode==='model'&&keepEyes.checked,quality:find('[data-quality]').value}),16000);
+        data=await asJSON('/generate',json({...ref,name:movement+' · '+ref.sceneTitle,preset,camera:camera?cameraPreset:'',
+          prompt:positive,negative,preserveEyes:!camera&&keepEyes.checked,quality:find('[data-quality]').value}),16000);
         displayState();
         if(data.job?.state==='done'&&data.job.clipId){latestId=data.job.clipId;void loadClips(true);}
       }catch(error){
@@ -227,7 +287,7 @@
       finally{busy=false;controls();schedule();}
     };
     showPresets();
-    return {connect};
+    return {connect,showScene};
   }
 
   window.SalmosWanStudio={install};

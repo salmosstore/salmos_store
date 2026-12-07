@@ -102,11 +102,6 @@
 .audio-production .production-layer-identity{display:flex;align-items:center;min-width:0;gap:4px}
 .audio-production .production-layer-identity button,.audio-production .production-layer-identity small{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .audio-production .production-track-title>button{justify-content:center;text-align:center;white-space:nowrap;margin:0}
-.audio-production .production-track-title .layer-disclosure519{
-  display:inline-flex; align-items:center; justify-content:center; min-width:32px;
-  position:static; padding-inline:7px; border-radius:8px;
-}
-.production-expand-symbol { width:.58em; height:.58em; border-inline-end:2px solid currentColor; border-block-end:2px solid currentColor; transform:rotate(-45deg); }
 .production-saved-ranges { display:flex; align-items:center; gap:8px; min-width:0; }
 .production-saved-range-list { display:flex; gap:6px; overflow-x:auto; padding:2px; }
 .audio-production .production-saved-range-list > button { flex:none; white-space:nowrap; font-size:13px; }
@@ -117,7 +112,17 @@
 
 .production-timeline-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
 .production-timeline-heading h3 { margin:0; }
-.audio-production .production-timeline-heading > button { min-height:31px; font-size:13px; }
+
 .production-create-row .production-launcher { margin-inline-start:auto; }
 .production-layer-range .production-selection-status { margin-inline-start:auto; align-self:center; white-space:nowrap; }
 @media(max-width:640px){.production-layer-range .production-selection-status{margin-inline-start:0;white-space:normal}}
+
+.production-timeline-actions { display:flex; align-items:center; gap:6px; }
+.audio-production button.production-icon-action {
+  display:inline-grid; place-items:center; position:static; width:34px; min-width:34px;
+  height:34px; min-height:34px; padding:0; border-radius:50%; font-size:17px;
+}
+.audio-production .production-track-title .production-icon-action { border:1px solid #a67691; }
+.production-icon-action[aria-expanded=false] > .fa-sort-up { transform:rotate(180deg); }
+.audio-production .production-layer-actions .production-icon-action { padding:0; }
+.production-layer-actions .production-layer-delete { margin-inline-start:auto; }
