@@ -1414,28 +1414,6 @@
     const reference=product.verse_reference?`<div class="detail-verse-reference">${escapeHtml(product.verse_reference)}</div>`:'';
     return `<div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text)}</div>${reference}</div>`;
   }
-  function productMultipleMarkup(product,photos){
-    const details=window.SalmosProductGalleryCard.details(product);
-    const verse=String(product.verse_text||'').trim(),reference=String(product.verse_reference||'').trim();
-    return `<h3 class="product-multiple-title">${escapeHtml(product.name||'SALMOS')}</h3>
-      <div class="product-multiple-photos" data-view-count="${photos.length}">
-        ${photos.map(photo=>`<img class="detail-main-image product-multiple-photo" src="${escapeHtml(photo.url)}"
-          alt="${escapeHtml(photo.alt_text||product.name||'Producto')}" loading="lazy" decoding="async"
-          data-original-photo="${escapeHtml(photo.original_url||'')}">`).join('')}
-      </div>
-      <div class="product-multiple-caption">
-        ${verse?`<p class="product-multiple-verse">${escapeHtml(verse)}</p>`:''}
-        ${reference?`<p class="product-multiple-reference">${escapeHtml(reference)}</p>`:''}
-        ${details?`<p class="product-multiple-details">${escapeHtml(details)}</p>`:''}
-        <strong class="product-multiple-price">${escapeHtml(storefrontPriceLabel(product))}</strong>
-      </div>`;
-  }
-  let detailMediaResize;
-  function sizeDetailMedia(strip,index){
-    const slide=strip.children[index];
-    if(slide?.offsetHeight)strip.style.height=slide.offsetHeight+'px';
-  }
-
   function quickCartButton(product) {
     if(!hasStorefrontPrice(product))return '';
     return `<button class="quick-cart-button" type="button" data-quick-cart="${Number(product.id)}"
@@ -1445,11 +1423,8 @@
   function renderProductModal() {
     const p = state.selectedProduct;
     if (!p) return;
-    detailMediaResize?.disconnect();
     const scope=productDetailScope(),group=state.selectedProductPhotoGroup;
     const media = p.images?.length ? productPhotoMedia(p,scope,group) : [{ url: '', alt_text: p.name, media_type:'image' }];
-    const photos=media.filter(item=>item.url&&detailMediaType(item)==='image');
-    if(photos.length)media.push({multiple:true});
     const guide = sizeGuideFor(p);
     if (guide) media.push({sizeGuide:guide});
     const catalogVariants = (p.variants || []).filter(v=>v.active!==0).map(v=>({...v,size:normalizePublicSize(v.size)}));
@@ -1476,14 +1451,12 @@
       <div class="product-detail product-detail-v4">
         <div class="detail-gallery detail-gallery-scroll" ${productBackgroundAttrs(p,scope,group)}>
           <div class="detail-media-strip" id="detailMediaStrip">${media.map((item,i)=>{
-            if(item.multiple)return `<div class="detail-media-slide product-multiple-slide" data-slide="${i}" role="group" aria-label="Vista múltiple">
-              ${productMultipleMarkup(p,photos)}</div>`;
             if(item.sizeGuide)return `<div class="detail-media-slide size-guide-slide" data-slide="${i}">${sizeGuideMarkup(item.sizeGuide)}<button type="button" class="btn btn-ghost" data-detail-size-guide>Ampliar guía</button></div>`;
             return `<div class="detail-media-slide" data-slide="${i}">${renderDetailMedia(item,p.name)}</div>`;
           }).join('')}</div>
           ${media.length>1?'<button type="button" class="product-photo-arrow previous" data-detail-media-step="-1" aria-label="Foto o video anterior">‹</button><button type="button" class="product-photo-arrow next" data-detail-media-step="1" aria-label="Foto o video siguiente">›</button>':''}
           <button class="favorite-btn detail-favorite ${state.auth.favoriteIds.has(Number(p.id))?'active':''}" data-favorite-product="${p.id}" aria-label="Guardar en favoritos"><svg class="favorite-heart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" fill="currentColor"/></svg></button>
-          ${media.length>1?`<div class="media-dots">${media.map((item,i)=>`<button type="button" data-detail-media-index="${i}" class="${i===(state.detailMediaIndex||0)?'active':''}" aria-label="${item.sizeGuide?'Ver guía de talles':item.multiple?'Vista múltiple':'Ver imagen '+(i+1)}"></button>`).join('')}</div>`:''}
+          ${media.length>1?`<div class="media-dots">${media.map((item,i)=>`<button type="button" data-detail-media-index="${i}" class="${i===(state.detailMediaIndex||0)?'active':''}" aria-label="${item.sizeGuide?'Ver guía de talles':'Ver imagen '+(i+1)}"></button>`).join('')}</div>`:''}
         </div>
         <div class="detail-info detail-info-v4">
           <h2>${escapeHtml(p.name)}</h2>
@@ -1507,29 +1480,15 @@
           </div>`;
     qs('.product-modal-content',modal).scrollTop=previousScroll;
     const strip=qs('#detailMediaStrip');
-    for(const image of qsa('.product-multiple-photo[data-original-photo]',strip)){
-      const fallback=image.dataset.originalPhoto;
-      if(fallback&&fallback!==image.getAttribute('src')){
-        const loadOriginal=()=>{image.src=fallback;};
-        if(image.complete&&!image.naturalWidth)loadOriginal();
-        else image.addEventListener('error',loadOriginal,{once:true});
-      }
-    }
     if(strip&&media.length>1){
       const first=Math.min(media.length-1,state.detailMediaIndex||0);
       const activeIndex=()=>Math.round(strip.scrollLeft/Math.max(1,strip.clientWidth));
       requestAnimationFrame(()=>{
         if(!strip.isConnected)return;
         strip.scrollTo({left:first*strip.clientWidth,behavior:'instant'});
-        sizeDetailMedia(strip,first);
       });
-      if(typeof ResizeObserver==='function'){
-        detailMediaResize=new ResizeObserver(()=>sizeDetailMedia(strip,activeIndex()));
-        for(const slide of strip.children)detailMediaResize.observe(slide);
-      }
       strip.addEventListener('scroll',()=>{
         const index=activeIndex();state.detailMediaIndex=index;
-        sizeDetailMedia(strip,index);
         qsa('[data-detail-media-index]',modal).forEach((dot,n)=>dot.classList.toggle('active',n===index));
       },{passive:true});
     }
@@ -1801,7 +1760,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function closeCart() { qs('#cartDrawer').classList.remove('open'); qs('#drawerBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); }
 
   function openModal(sel) { qs(sel).classList.add('open'); qs('#modalBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
-  function closeModal(sel) { qs(sel).classList.remove('open'); if(sel==='#customOrderModal') releaseCustomFilePreviews(); if(sel==='#productModal'){detailMediaResize?.disconnect();closeProductChoice();state.selectedProduct=null;state.selectedColor=null;state.selectedVariantId=null;clearProductPath();} if (!qsa('.modal.open').length) { qs('#modalBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); } }
+  function closeModal(sel) { qs(sel).classList.remove('open'); if(sel==='#customOrderModal') releaseCustomFilePreviews(); if(sel==='#productModal'){closeProductChoice();state.selectedProduct=null;state.selectedColor=null;state.selectedVariantId=null;clearProductPath();} if (!qsa('.modal.open').length) { qs('#modalBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); } }
 
   function startCheckout() {
     if (!state.cart.length) return;

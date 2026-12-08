@@ -91,7 +91,7 @@
 
   const apiCache=new Map(),apiRequests=new Map(),apiReadVersions=new Map();let apiGeneration=0,adminSessionWindow=null;
   function clearApiCache(){apiGeneration++;apiCache.clear();apiRequests.clear();apiReadVersions.clear();}
-  function apiCacheLifetime(path){const route=path.split('?')[0];return ['/api/admin/settings','/api/admin/categories'].includes(route)?60000:['/api/admin/products','/api/admin/design-assets','/api/admin/materials','/api/admin/mockup-assets','/api/admin/production'].includes(route)?10000:0;}
+  function apiCacheLifetime(path){const route=path.split('?')[0];return ['/api/admin/settings','/api/admin/categories'].includes(route)?60000:['/api/admin/products','/api/admin/materials','/api/admin/mockup-assets','/api/admin/production'].includes(route)?10000:0;}
   function adminSessionError(){
     clearApiCache();const err=new Error('Tu sesión venció. Volvé a ingresar y después retomá la carga; tus archivos siguen en este panel.');err.status=401;err.sessionExpired=true;showAdminSessionNotice();return err;
   }
@@ -260,7 +260,7 @@
     try{const result=await api(`/api/admin/design-assets/${Number(target.id)}/${asNew?'variant':'appearance'}`,{method:asNew?'POST':'PATCH',body:JSON.stringify(payload)});
       if(asNew){const original=state.designAppearanceDrafts?.[owner]?.original;if(original)Object.assign(target,original);state.designAssets.push(result.item);}else Object.assign(target,result.item);
       delete state.designAppearanceDrafts?.[owner];delete state.designVariantRequests?.[owner];syncDesignAppearance(owner);
-      if(state.view==='designs'||qs('#designGalleryDialog')?.open){const visibleAssets=state.designAssets.filter(asset=>state.showHiddenDesigns||!Number(asset.hidden)),clients=visibleAssets.filter(x=>x.scope==='clients'),salmos=visibleAssets.filter(x=>x.scope==='salmos'),mixed=visibleAssets.filter(x=>x.scope==='mixed');designLibraryHost().innerHTML=`<div class="design-library-content">${designLibraryToolbarHtml()}${designGroup('SALMOS',salmos,'salmos')}${designGroup('Clientes',clients,'clients')}${designSection('Planchas mixtas',mixed,'mixed')}</div>`;dockDesignGalleryToolbar();updateDesignSelectionUI();observeDesignThumbnails();}
+      if(state.view==='designs'||qs('#designGalleryDialog')?.open){const visibleAssets=state.designAssets.filter(asset=>state.showHiddenDesigns||!Number(asset.hidden)),clients=visibleAssets.filter(x=>x.scope==='clients'),mixed=visibleAssets.filter(x=>x.scope==='mixed'&&x.kind==='sheet'),salmos=visibleAssets.filter(x=>!clients.includes(x)&&!mixed.includes(x));designLibraryHost().innerHTML=`<div class="design-library-content">${designLibraryToolbarHtml()}${designGroup('SALMOS',salmos,'salmos')}${designGroup('Clientes',clients,'clients')}${designSection('Planchas mixtas',mixed,'mixed')}</div>`;dockDesignGalleryToolbar();updateDesignSelectionUI();observeDesignThumbnails();}
       if(qs('#productionDialog')?.open){if(asNew)(state.designTagFilters??={}).production=[];renderProductionDesignGallery();await refreshMockupPreview();}
       if(asNew)openDesignPreview(result.item.id);toast(asNew?'Nuevo diseño guardado. El original se conserva.':'Colores guardados','success');
     }finally{delete state.designAppearanceBusy[owner];syncDesignAppearanceActions(owner);}
@@ -1299,13 +1299,16 @@
   let sheetBackgroundRevision=0;
   const sheetBackgroundWrites=new Map();
   function setDesignAssetList(items,readRevision){
-    state.designAssets=items||[];
+    if(!Array.isArray(items))throw new Error('No se pudo leer el catálogo de estampas.');
+    state.designAssets=items;
     for(const asset of state.designAssets){
+      const draft=state.designAppearanceDrafts?.['asset-'+asset.id];
+      if(draft?.current)Object.assign(asset,draft.current);
       const saved=sheetBackgroundWrites.get(Number(asset.id));
       if(saved&&saved.revision>readRevision)asset.preview_background=saved.color;
     }
   }
-  async function ensureCostingData(force=false){if(state.costingLoaded&&!force&&Date.now()-(state.costingLoadedAt||0)<10000){await ensureAdminOptionSettings();return;}const readRevision=sheetBackgroundRevision;const [m,d]=await Promise.all([api('/api/admin/materials',force?{cache:'reload'}:{}),api('/api/admin/design-assets',force?{cache:'reload'}:{}),ensureAdminOptionSettings()]);state.materials=m.items||[];setDesignAssetList(d.items,readRevision);state.costingLoaded=true;state.costingLoadedAt=Date.now();}
+  async function ensureCostingData(force=false){if(state.costingLoaded&&!force&&Date.now()-(state.costingLoadedAt||0)<10000){await ensureAdminOptionSettings();return;}const readRevision=sheetBackgroundRevision;const [m,d]=await Promise.all([api('/api/admin/materials',force?{cache:'reload'}:{}),api('/api/admin/design-assets',{cache:'no-store'}),ensureAdminOptionSettings()]);state.materials=m.items||[];setDesignAssetList(d.items,readRevision);state.costingLoaded=true;state.costingLoadedAt=Date.now();}
   function materialFamilies(){const seen=new Set(),out=[];for(const m of state.materials){if(!m.name||materialIsDtf(m.material_type))continue;const key=`${m.material_type}|||${m.name}`.toLowerCase();if(seen.has(key))continue;seen.add(key);out.push({type:m.material_type,name:m.name});}return out.sort((a,b)=>materialTypeLabel(a.type).localeCompare(materialTypeLabel(b.type),'es')||a.name.localeCompare(b.name,'es'));}
   function recipeFamilyValue(type='',name=''){return type&&name?`${type}|||${name}`:''}
   function productRecipeDesignRow(row={},i=0){const selected=Number(row.designAssetId??row.design_asset_id)||0,qty=Math.max(.01,Number(row.quantity)||1);const options=orderedDesigns(state.designAssets.filter(d=>d.kind==='individual')).map(d=>`<option value="${d.id}" ${Number(d.id)===selected?'selected':''}>${escapeHtml(d.name||d.file_name)} · ${Number(d.width_cm)||'?'}×${Number(d.height_cm)||'?'} cm · ${d.print_material_type==='dtf_uv'?'DTF UV':d.print_material_type==='none'?'Sin DTF':'DTF textil'}</option>`).join('');return `<div class="recipe-design-row" data-recipe-design-row="${i}"><select class="select" data-recipe-design-id><option value="">Elegir diseño...</option>${options}</select><input class="input" data-recipe-design-qty type="number" min=".01" step="1" value="${qty}" title="Cantidad de estampas"><button type="button" class="icon-btn" data-remove-recipe-design="${i}" aria-label="Quitar">×</button>${row.measureLabel?`<small class="recipe-measure-note">${escapeHtml(row.measureLabel)}</small>`:''}</div>`;}
@@ -2493,7 +2496,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(input){input.oninput=()=>setProductionDesignSearch(input.value);input.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();state.productionDesignSearchOpen=false;setProductionDesignSearch('');toggle?.focus({preventScroll:true});}};}
     const expand=qs('#productionDesignExpandBtn');if(expand)expand.onclick=openProductionDesignGallery;
     document.addEventListener('contextmenu',event=>{const card=event.target.closest('[data-add-production-design]');if(!card)return;event.preventDefault();event.stopPropagation();editProductionCatalogDesign(card.dataset.addProductionDesign);});
-    document.addEventListener('click',event=>{if(event.target.closest('[data-production-salmos-filter]')){event.preventDefault();event.stopImmediatePropagation();state.productionDesignSalmosOnly=!state.productionDesignSalmosOnly;renderProductionDesignGallery();return;}if(event.target.closest('[data-production-design-upload]')){event.preventDefault();event.stopImmediatePropagation();openDesignUpload('production');return;}const edit=event.target.closest('[data-edit-production-catalog]');if(edit){event.preventDefault();event.stopImmediatePropagation();editProductionCatalogDesign(edit.dataset.editProductionCatalog);return;}if(event.target.closest('[data-production-design-show-all]')){state.designTagFilters??={};state.designTagFilters.production=[];setProductionDesignSearch('');}},true);
+    document.addEventListener('click',event=>{if(event.target.closest('[data-production-salmos-filter]')){event.preventDefault();event.stopImmediatePropagation();state.productionDesignSalmosOnly=!state.productionDesignSalmosOnly;renderProductionDesignGallery();return;}if(event.target.closest('[data-production-design-upload]')){event.preventDefault();event.stopImmediatePropagation();openDesignUpload('production');return;}const edit=event.target.closest('[data-edit-production-catalog]');if(edit){event.preventDefault();event.stopImmediatePropagation();editProductionCatalogDesign(edit.dataset.editProductionCatalog);return;}if(event.target.closest('[data-production-design-show-all]')){state.productionDesignSalmosOnly=false;state.designTagFilters??={};state.designTagFilters.production=[];setProductionDesignSearch('');}},true);
     qs('#productionDialog')?.addEventListener('close',()=>qs('#productionDesignGalleryDialog')?.close());
   }
   function designGroupingControl(context){
@@ -2514,8 +2517,8 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const override=asset.gallery_tag_override;
     if(override===''&&!tags.length)return [''];
     if(override&&tags.includes(override))return [override,...tags.filter(tag=>tag!==override)];
-    if(waste.has(Number(asset.id))||tags.includes('desperdicios'))return ['desperdicios'];
-    if(tags.includes('talles'))return ['talles'];
+    if(waste.has(Number(asset.id))||tags.includes('desperdicios'))return ['desperdicios',...tags.filter(tag=>tag!=='desperdicios')];
+    if(tags.includes('talles'))return ['talles',...tags.filter(tag=>tag!=='talles')];
     return tags.length?tags:[''];
   }
   function galleryTagSequence(assets){
@@ -2641,7 +2644,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function productionExpandedTile(asset){return `<article class="production-expanded-tile" role="listitem"><button type="button" class="design-bulk-check production-design-check" data-production-design-select="${asset.id}" aria-label="Marcar diseño" aria-pressed="${state.productionDesignBatchSelected?.has(Number(asset.id))?'true':'false'}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>${productionDesignCard(asset)}<button type="button" class="icon-btn" data-edit-production-catalog="${asset.id}" aria-label="Editar ${escapeHtml(asset.name||asset.file_name)}" title="Editar diseño"><i class="fa-solid fa-pen" aria-hidden="true"></i></button></article>`;}
   function renderProductionDesignGallery(){
     bindProductionDesignCatalog();const host=qs('#productionDesignGallery');if(!host)return;
-    const reset=state.productionDesignSearchReset,left=reset?0:host.scrollLeft,scroll=qs('.production-builder-body')?.scrollTop,designs=galleryOrder('designs',state.designAssets).filter(asset=>asset.kind==='individual'&&(state.showHiddenDesigns||!Number(asset.hidden))),visible=designs.filter(asset=>designVisible('production',asset)&&productionDesignMatchesSearch(asset,state.productionDesignSearch)&&Boolean(state.productionDesignSalmosOnly)===productionSalmosDesign33(asset)),filters=qs('#productionDesignFilters');
+    const reset=state.productionDesignSearchReset,left=reset?0:host.scrollLeft,scroll=qs('.production-builder-body')?.scrollTop,designs=galleryOrder('designs',state.designAssets).filter(asset=>asset.kind==='individual'&&(state.showHiddenDesigns||!Number(asset.hidden))),visible=designs.filter(asset=>designVisible('production',asset)&&productionDesignMatchesSearch(asset,state.productionDesignSearch)&&(!state.productionDesignSalmosOnly||productionSalmosDesign33(asset))),filters=qs('#productionDesignFilters');
     const input=qs('#productionDesignSearch'),toggle=qs('#productionDesignSearchBtn');if(input&&input.value!==(state.productionDesignSearch||''))input.value=state.productionDesignSearch||'';
     const row=qs('#productionDesignSearchRow');if(row)row.hidden=!state.productionDesignSearchOpen;toggle?.setAttribute('aria-expanded',String(Boolean(state.productionDesignSearchOpen)));toggle?.classList.toggle('active',Boolean(state.productionDesignSearch));
     if(filters){const open=Boolean(qs('details',filters)?.open);filters.innerHTML=`<button type="button" class="btn btn-ghost production-salmos-filter ${state.productionDesignSalmosOnly?'active':''}" data-production-salmos-filter aria-pressed="${Boolean(state.productionDesignSalmosOnly)}">SALMOS</button><button type="button" class="btn btn-ghost" data-production-design-upload>+ Diseño</button>`+hiddenDesignsToggle()+`<small class="production-design-count" role="status">${visible.length} de ${designs.length} estampas</small>`+designTagFilterHtml('production',designs);if(qs('details',filters))qs('details',filters).open=open;}
@@ -2676,10 +2679,34 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function mockupBaseAsset(id=qs('#mockupBaseSelect')?.value){return mockupBaseAssets().find(a=>Number(a.id)===Number(id));}
   function mockupViewKey(id=qs('#mockupBaseSelect')?.value){const base=mockupBaseAsset(id);return base?.source_media_id?`saved:${base.source_media_id}`:`base:${Number(id)||0}`;}
   function rememberMockupView(id=qs('#mockupBaseSelect')?.value){if(!Number(id))return null;const key=mockupViewKey(id);state.productionMountViews??={};return state.productionMountViews[key]??={baseId:Number(id),backgroundId:Number(qs('#mockupBackgroundSelect')?.value)||0,included:false};}
+  function savedMockupPhoto(key=mockupViewKey()){
+    const view=state.productionMountViews?.[key],id=Number(view?.outputMediaId);
+    if(view?.removed)return null;
+    return (state.mediaItems||[]).find(item=>item.viewKey===key||id>0&&Number(item.id)===id)||null;
+  }
+  function missingMockupArtwork(key=mockupViewKey(),base=mockupBaseAsset(state.productionMountViews?.[key]?.baseId)){
+    const view=state.productionMountViews?.[key];
+    if(view?.removed)return [];
+    const active=key===mockupViewKey()&&!view?.locked&&state.mockupVisibleLayerIds;
+    const current=active?(state.productionDesignsSelected||[]).filter(item=>active.has(item.layerId)):[];
+    const missing=new Set();
+    for(const layer of [...(view?.layers||[]),...current]){
+      const id=Number(layer.designAssetId);
+      const side=base?.pose==='back'?'back':'front';
+      if(layer.kind==='text'||!id||layer.bakedViewKeys?.includes(key))continue;
+      if(base?.pose!=='both'&&(layer.printSide||'front')!==side)continue;
+      if(!state.designAssets.some(asset=>Number(asset.id)===id))missing.add(id);
+    }
+    return [...missing];
+  }
+  function protectedMockupPhoto(key=mockupViewKey()){
+    const photo=savedMockupPhoto(key);
+    return photo&&(state.mockupPreviewFallbacks?.has(key)||missingMockupArtwork(key).length)?photo:null;
+  }
   function mockupViewHasOutput(view,key=mockupViewKey(view?.baseId)){return Boolean(view&&!view.removed&&(view.explicitlyAdded||view.outputMediaId||(state.mediaItems||[]).some(item=>item.viewKey===key)||view.included&&view.layers?.length));}
   function snapshotActiveMockupView(){
     const id=Number(qs('#mockupBaseSelect')?.value);if(!id)return null;
-    const view=rememberMockupView(id),canvas=qs('#productionMockupCanvas');if(view.locked||view.removed)return view;view.backgroundId=Number(qs('#mockupBackgroundSelect')?.value)||0;
+    const view=rememberMockupView(id),canvas=qs('#productionMockupCanvas');if(view.locked||view.removed||protectedMockupPhoto())return view;view.backgroundId=Number(qs('#mockupBackgroundSelect')?.value)||0;
     const previousLayers=view.layers||[];
     view.layers=mockupLayers().map(layer=>{layer.item.layerId??=crypto.randomUUID();if(layer.item.kind!=='text'){layer.item.designName=layer.asset.name||layer.asset.file_name||'';const size=mockupUsageDimensions(layer,canvas);layer.item.widthCm=size.width;layer.item.heightCm=size.height;layer.item.unitPrintCostCents=productionUsageCost(layer.item,layer.asset,size.width,size.height);}layer.item.designAppearance={preview_color:layer.asset?.preview_color||'',preview_color_opacity:Number(layer.asset?.preview_color_opacity??100),preview_brightness:Number(layer.asset?.preview_brightness??100),preview_saturation:Number(layer.asset?.preview_saturation??100)};layer.item.designColor=layer.asset?.preview_color||'';mockupPlacement(layer,canvas);return structuredClone(layer.item)});
     previousLayers.forEach((item,index)=>{
@@ -2726,11 +2753,22 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const pending=state.mockupViewCaptures??=new Map(),key=state.productionMountSaveToken+':'+mockupViewKey(baseId);if(pending.has(key))return pending.get(key);const request=performCaptureMockupView(baseId);pending.set(key,request);try{return await request;}finally{if(pending.get(key)===request)pending.delete(key);}
   }
   async function performCaptureMockupView(baseId){
+    const key=mockupViewKey(baseId),stored=protectedMockupPhoto(key);
+    if(stored)return stored;
     if(Number(baseId)===Number(qs('#mockupBaseSelect')?.value))snapshotActiveMockupView();
-    const key=mockupViewKey(baseId),view=state.productionMountViews?.[key];if(!mockupViewHasOutput(view,key)||!mockupBaseAsset(baseId))return;const token=state.productionMountSaveToken,mediaVersion=Number(view.mediaVersion)||0;
-    const fingerprint=mockupViewFingerprint(baseId),prior=state.mediaItems.find(item=>item.viewKey===key||view.outputMediaId&&Number(item.id)===Number(view.outputMediaId));if(prior&&(view.locked||view.fingerprint===fingerprint&&view.foregroundReady))return prior;
-    const {blob,filename}=await renderMockupExport(true,{baseId,backgroundId:view.backgroundId}),file=new File([blob],filename,{type:'image/png'}),item={key:prior?.key||`montage-${crypto.randomUUID()}`,existing:false,file,url:URL.createObjectURL(file),name:filename,mediaType:'image',viewKey:key};
-    const foreground=Number(view.backgroundId)?await renderMockupExport(true,{baseId,backgroundId:0}):{blob,filename};item.foregroundFile=new File([foreground.blob],filename,{type:'image/png'});
+    const view=state.productionMountViews?.[key];if(!mockupViewHasOutput(view,key)||!mockupBaseAsset(baseId))return;const token=state.productionMountSaveToken,mediaVersion=Number(view.mediaVersion)||0;
+    const fingerprint=mockupViewFingerprint(baseId),prior=savedMockupPhoto(key);if(prior&&(view.locked||view.fingerprint===fingerprint&&view.foregroundReady))return prior;
+    let rendered,foreground;
+    try{
+      rendered=await renderMockupExport(true,{baseId,backgroundId:view.backgroundId});
+      foreground=Number(view.backgroundId)?await renderMockupExport(true,{baseId,backgroundId:0}):rendered;
+    }catch(error){
+      if(!prior||token!==state.productionMountSaveToken||state.productionMountViews?.[key]!==view||view.removed)throw error;
+      (state.mockupPreviewFallbacks??=new Set()).add(key);
+      return prior;
+    }
+    const {blob,filename}=rendered,file=new File([blob],filename,{type:'image/png'}),item={key:prior?.key||`montage-${crypto.randomUUID()}`,existing:false,file,url:URL.createObjectURL(file),name:filename,mediaType:'image',viewKey:key};
+    item.foregroundFile=new File([foreground.blob],filename,{type:'image/png'});
     if(token!==state.productionMountSaveToken||state.productionMountViews?.[key]!==view||view.removed||(Number(view.mediaVersion)||0)!==mediaVersion){URL.revokeObjectURL(item.url);return;}if(prior){if(prior.id){state.productionRemovedMediaIds??=[];if(!state.productionRemovedMediaIds.includes(Number(prior.id)))state.productionRemovedMediaIds.push(Number(prior.id));}else if(prior.url?.startsWith('blob:'))URL.revokeObjectURL(prior.url);state.mediaItems.splice(state.mediaItems.indexOf(prior),1,item);}else state.mediaItems.push(item);
     view.lockVersion=2;view.foregroundReady=true;view.fingerprint=fingerprint;view.outputMediaId=null;renderMediaManager('productionMediaOrderList');return item;
   }
@@ -2972,7 +3010,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     return window.SalmosProductionGallery.compatible({...asset,garment_style:details.variant||asset.garment_style},
       {type,fit,fitKey:photoFit,isBookType:window.SalmosBook.isBookType});
   }
-  function activeProductionViewLocked(){const view=state.productionMountViews?.[mockupViewKey()];return Boolean(view?.locked||view?.locking);}
+  function activeProductionViewLocked(){const view=state.productionMountViews?.[mockupViewKey()];return Boolean(view?.locked||view?.locking||protectedMockupPhoto());}
   function lockedViewMedia(key){const view=state.productionMountViews?.[key];return state.mediaItems.find(item=>item.viewKey===key||view?.outputMediaId&&Number(item.id)===Number(view.outputMediaId));}
   function productionPhotoLine39(asset){return photoLine25(asset)==='SALMOS Kids'?'kids':'adult';}
   function productionPhotoMatchesAudience(asset,audiences,fit=photoProductDetails(asset).variant){
@@ -3277,9 +3315,13 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     return items.map((item,index)=>({key:item.kind==='text'?`text-${item.layerId}`:`design-${index}`,item,index,asset:item.kind==='text'?{id:`text:${item.layerId}`,width_cm:item.widthCm,height_cm:item.heightCm}:state.designAssets.find(a=>Number(a.id)===Number(item.designAssetId)),cap:false})).map(layer=>({...layer,asset:layer.asset&&layer.item.designAppearance&&(layer.item.appearancePinned||!active||state.productionMountViews?.[viewKey]?.locked)?{...layer.asset,...layer.item.designAppearance}:layer.asset})).filter(x=>x.asset&&((x.item.printSide||'front')===side||mockupBaseAsset(state.productionMountViews?.[viewKey]?.baseId||qs('#mockupBaseSelect').value)?.pose==='both')&&!(x.item.bakedViewKeys||[]).includes(viewKey)&&(!active||state.productionMountViews?.[viewKey]?.locked||!state.mockupVisibleLayerIds||state.mockupVisibleLayerIds.has(x.item.layerId)));
   }
   function syncMockupActions(){
-    const base=Number(qs('#mockupBaseSelect')?.value),key=mockupViewKey(base),view=state.productionMountViews?.[key],exists=(state.mediaItems||[]).some(item=>item.viewKey===key||view?.outputMediaId&&Number(item.id)===Number(view.outputMediaId));
+    const base=Number(qs('#mockupBaseSelect')?.value),key=mockupViewKey(base),view=state.productionMountViews?.[key],exists=savedMockupPhoto(key);
     for(const id of ['addMockupToProductBtn','downloadMockupBtn','downloadAllProductViewsBtn']){const button=qs('#'+id);if(button)button.disabled=Boolean(state.mockupViewBusy)||(id==='downloadAllProductViewsBtn'?!base&&!(state.mediaItems||[]).some(item=>!String(item.mime_type||item.file?.type||'').startsWith('video/')):!base);}
     const button=qs('#addMockupToProductBtn');if(button){button.textContent=state.mockupViewBusy?'Preparando vista…':exists?(view?.locked?'Vista agregada ✓':'Actualizar vista'):'Agregar a vistas';button.setAttribute('aria-busy',String(Boolean(state.mockupViewBusy)));}
+    const fallback=protectedMockupPhoto(key);
+    if(button&&fallback){button.disabled=true;button.textContent='Vista guardada';}
+    const note=qs('#mockupSavedPhotoNote');
+    if(note)note.hidden=!fallback;
   }
   async function cachedMockupImage(key,load){
     if(state.mockupImageCache.has(key))return state.mockupImageCache.get(key);
@@ -3288,7 +3330,14 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   }
   async function loadMockupImage(asset){const alias=asset.asset_type+':'+asset.id,url=mockupAssetUrl(asset),key=alias+'|'+url,image=await cachedMockupImage(key,async()=>{const image=new Image();image.decoding='async';image.crossOrigin='use-credentials';image.src=url;await image.decode();return image;});const current=state.mockupAssets.find(item=>Number(item.id)===Number(asset.id));if(!current||mockupAssetUrl(current)===url)state.mockupImageCache.set(alias,image);return image;}
   function invalidateMockupAsset(id){state.mockupAssetsRevision=(state.mockupAssetsRevision||0)+1;const matches=key=>['base','background','cap'].some(type=>key===type+':'+id||key.startsWith(type+':'+id+'|'));for(const map of [state.mockupImageCache,state.mockupImageRequests])if(map)for(const key of [...map.keys()])if(matches(key))map.delete(key);for(const view of Object.values(state.productionMountViews||{}))if(!view.locked&&(Number(view.baseId)===Number(id)||Number(view.backgroundId)===Number(id))){delete view.fingerprint;view.foregroundReady=false;}}
-  async function loadRawDesignImage(asset){return cachedMockupImage('raw-design:'+asset.id,async()=>{const image=new Image();image.decoding='async';image.crossOrigin='use-credentials';image.src=apiUrl('/api/admin/design-assets/'+Number(asset.id)+'/file');await image.decode();return image;});}
+  async function loadRawDesignImage(asset){
+    const id=Number(asset.id),unavailable=state.mockupUnavailableOriginals??=new Set();
+    try{
+      const image=await cachedMockupImage('raw-design:'+id,async()=>{const raw=new Image();raw.decoding='async';raw.crossOrigin='use-credentials';raw.src=apiUrl('/api/admin/design-assets/'+id+'/file');await raw.decode();return raw;});
+      unavailable.delete(id);
+      return image;
+    }catch(error){unavailable.add(id);throw error;}
+  }
   async function loadDesignMockupImage(asset){
     const raw=await loadRawDesignImage(asset),color=previewColor(asset.preview_color),opacity=Math.max(0,Math.min(100,Number(asset.preview_color_opacity??100)));
     return color&&opacity>0?window.SalmosMontage.artwork(raw,{ink:color,inkOpacity:opacity}):raw;
@@ -3316,12 +3365,35 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(state.mockupPreviewRequest)return state.mockupPreviewRequest;
     const request=new Promise((resolve,reject)=>requestAnimationFrame(()=>{state.mockupPreviewRequest=null;paintMockupPreview().then(resolve,reject);}));state.mockupPreviewRequest=request;return request;
   }
+  async function paintStoredMockupPhoto(canvas,empty,seq,key){
+    const photo=savedMockupPhoto(key);
+    if(!photo?.url)return false;
+    const image=await loadMockupImage({asset_type:'saved-output',id:photo.id||photo.key,source_url:apiUrl(photo.url)});
+    if(seq!==state.mockupRenderSeq)return true;
+    const ctx=canvas.getContext('2d');
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawContained(ctx,image,0,0,canvas.width,canvas.height);
+    state.mockupLayerBoxes=[];
+    (state.mockupPreviewFallbacks??=new Set()).add(key);
+    empty.classList.add('hidden');
+    syncProductionArtworkRecovery();
+    syncMockupActions();
+    syncMockupBrushCursor(canvas);
+    return true;
+  }
   async function paintMockupPreview(){
     const canvas=qs('#productionMockupCanvas'),empty=qs('#productionMockupEmpty');if(!canvas)return;syncMockupPreviewResolution(canvas);const ctx=canvas.getContext('2d'),seq=++state.mockupRenderSeq;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';syncMockupActions();
     const base=mockupBaseAsset(),background=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(qs('#mockupBackgroundSelect')?.value)),side=mockupCurrentSide();
     if(!base){ctx.clearRect(0,0,canvas.width,canvas.height);empty.textContent='Elegí una miniatura de las variantes cargadas para ver el montaje.';empty.classList.remove('hidden');state.mockupLayerBoxes=[];syncMockupBrushCursor(canvas);return;}
+    const key=mockupViewKey();
     try{
+      const missing=missingMockupArtwork(key,base);
+      if(missing.length){
+        if(await paintStoredMockupPhoto(canvas,empty,seq,key))return;
+        throw new Error('Falta el archivo de una estampa de esta vista.');
+      }
       const layers=mockupLayers(side),[model,bg,...images]=await Promise.all([loadMockupImage(base),background?loadMockupImage(background):null,...layers.map(layer=>loadMockupLayerImage(layer,Math.ceil(mockupPlacement(layer,canvas).w*canvas.width)))]);if(seq!==state.mockupRenderSeq)return;ctx.clearRect(0,0,canvas.width,canvas.height);
+      if(state.mockupPreviewFallbacks?.delete(key)){syncMockupActions();syncProductionArtworkRecovery();}
       if(bg)drawContained(ctx,bg,0,0,canvas.width,canvas.height,true);
       
       drawContained(ctx,model,0,0,canvas.width,canvas.height);
@@ -3329,7 +3401,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
         const p=mockupPlacement(layer,canvas),image=images[index];if(!layer.item.artworkEdit)(state.mockupDesignRatios??={})[layer.asset.id]=image.width/image.height;if(seq!==state.mockupRenderSeq)return;const box={x:p.x*canvas.width,y:p.y*canvas.height,w:p.w*canvas.width,h:p.h*canvas.height,rotation:p.rotation||0,key:layer.key,item:layer.item,cap:layer.cap,asset:layer.asset,imageRatio:image.width/image.height};drawMockupLayer(ctx,image,box,false,canvas);nextBoxes.push(box);
       }
       if(seq!==state.mockupRenderSeq)return;state.mockupLayerBoxes=nextBoxes;applyCanvasBrightness(ctx,canvas,state.productionMountViews?.[mockupViewKey()]?.brightness??100,state.productionMountViews?.[mockupViewKey()]?.saturation??100);const selectedIds=selectedMockupLayerIds();for(const box of state.mockupLayerBoxes){if(box.key===state.mockupSelectedLayer||!selectedIds.has(box.item.layerId))continue;ctx.save();ctx.translate(box.x+box.w/2,box.y+box.h/2);ctx.rotate(Number(box.rotation||0)*Math.PI/180);ctx.strokeStyle='#f092c2';ctx.lineWidth=2*mockupControlScale(canvas);ctx.strokeRect(-box.w/2,-box.h/2,box.w,box.h);ctx.restore();}const selectedBox=state.mockupLayerBoxes.find(b=>b.key===state.mockupSelectedLayer);if(selectedBox)drawMockupLayer(ctx,null,selectedBox,true,canvas);drawMockupCenterGuides(ctx,canvas);syncMockupBrushCursor(canvas);for(const layer of layers){for(const row of qsa('[data-design-size-readout]'))if(row.dataset.designSizeReadout===layer.key){const label=qs('[data-design-size-label]',row);if(label)label.textContent=mockupSizeLabel(layer,canvas);const size=mockupUsageDimensions(layer,canvas);for(const input of qsa('[data-inline-design-dimension]',row))if(document.activeElement!==input)input.value=size[input.dataset.inlineDesignDimension].toFixed(2);}}empty.classList.add('hidden');const hint=qs('#mockupAssetHint');if(hint)hint.textContent=`${base.model_name||base.name} · ${base.gender==='Producto'&&!materialIsGarment(base.product_type)?(base.pose==='back'?'lado B':'lado A'):(base.pose==='back'?'espalda':'frente')} · ${[base.garment_style,base.color,base.cap_style&&base.cap_style!=='none'?(base.cap_style==='mesh'?'gorra con red':'gorra sin red'):''].filter(Boolean).join(' · ')}. Mové, girá y escalá las estampas directamente en la imagen.`;
-    }catch(err){empty.textContent='No pude abrir una de las imágenes. Revisá que el archivo siga disponible.';empty.classList.remove('hidden');throw err;}
+    }catch(err){if(seq!==state.mockupRenderSeq)return;if(await paintStoredMockupPhoto(canvas,empty,seq,key).catch(()=>false))return;empty.textContent='No pude abrir una de las imágenes de esta vista.';empty.classList.remove('hidden');throw err;}
   }
   function mockupMobile(){return window.matchMedia('(max-width:760px)').matches;}
   function syncMockupMobileControls(){
@@ -4921,6 +4993,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   function mockupExportSnapshot(view={}){
     const reference=qs('#productionMockupCanvas'),base=mockupBaseAsset(view.baseId??qs('#mockupBaseSelect')?.value),background=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(view.backgroundId??qs('#mockupBackgroundSelect')?.value)),side=base?.pose==='back'?'back':'front',viewKey=mockupViewKey(base?.id);
     if(!reference||!base)throw new Error('Elegí una foto para esta vista.');
+    if(missingMockupArtwork(viewKey,base).length)throw new Error('Falta el archivo de una estampa de esta vista.');
     const layers=mockupLayers(side,viewKey).map(layer=>({layer:structuredClone(layer),placement:{...mockupPlacement(layer,reference,viewKey)}}));
     return {reference:{width:reference.width,height:reference.height},base:structuredClone(base),background:background?structuredClone(background):null,side,layers,brightness:view.brightness??state.productionMountViews?.[viewKey]?.brightness??100,saturation:view.saturation??state.productionMountViews?.[viewKey]?.saturation??100,name:[qs('#productionProductName')?.value,qs('#productionPublicationVariant')?.value].filter(Boolean).join(' ')||base.name||'producto'};
   }
@@ -4991,14 +5064,17 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       // Freeze every source before awaiting; a later editor selection cannot change this download.
       const jobs=state.mediaItems.filter(item=>item.mediaType!=='video').map(item=>{
         const key=item.viewKey||(Number(item.id)>0?Object.keys(views).find(key=>Number(views[key].outputMediaId)===Number(item.id)):null),view=views[key];
-        const changed=view?.included&&!view.removed&&!view.locked&&Array.isArray(view.layers)&&mockupBaseAsset(view.baseId)&&view.fingerprint!==mockupViewFingerprint(view.baseId);
+        const changed=view?.included&&!view.removed&&!view.locked&&!protectedMockupPhoto(key)&&Array.isArray(view.layers)&&mockupBaseAsset(view.baseId)&&view.fingerprint!==mockupViewFingerprint(view.baseId);
         return {file:item.file,url:item.url,name:String(item.name||'foto').replace(/[\/\\]/g,'-'),snapshot:changed?mockupExportSnapshot({baseId:view.baseId,backgroundId:view.backgroundId}):null};
       });
       if(!jobs.length)throw new Error('Agregá primero una vista del producto.');
       for(const job of jobs){
         button.textContent=`Preparando imagen ${files.length+1}…`;let blob;
-        if(job.snapshot){const result=await renderMockupExport(true,{snapshot:job.snapshot,maxQuality:true});blob=result.blob;}
-        else{if(job.file)blob=job.file;else{const response=await fetch(apiUrl(job.url),{credentials:'include'});if(!response.ok)throw new Error('No se pudo descargar una foto del producto.');blob=await response.blob();}}
+        if(job.snapshot){
+          try{blob=(await renderMockupExport(true,{snapshot:job.snapshot,maxQuality:true})).blob;}
+          catch(error){if(!job.url&&!job.file)throw error;}
+        }
+        blob??=await savedProductPhotoBlob(job);
         blob=await prepareDownloadQuality(blob,quality);files.push({name:`${batch.folder}/${batch.stem}-${String(files.length+1).padStart(2,'0')}.${downloadImageExtension(blob)}`,blob});
       }
       triggerPhotoDownload(await zipProductViews(files),batch.filename);toast(`${files.length} imágenes descargadas en ZIP`,'success');
@@ -5006,8 +5082,18 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   }
 
   async function downloadMockupPreview(button){
-    const quality=await askProductionDownloadQuality();if(!quality)return;const label=button.innerHTML;button.disabled=true;button.textContent='Preparando PNG…';
-    try{const result=await renderMockupExport(true,{maxQuality:quality==='max'});result.blob=await prepareDownloadQuality(result.blob,quality);result.filename=result.filename.replace(/\.[^.]+$/,'.'+downloadImageExtension(result.blob));const url=URL.createObjectURL(result.blob),link=document.createElement('a');link.href=url;link.download=result.filename;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);toast(`PNG descargado · ${result.width} × ${result.height} píxeles`,'success');}
+    const quality=await askProductionDownloadQuality();if(!quality)return;const label=button.innerHTML;button.disabled=true;button.textContent='Preparando imagen…';
+    try{
+      const key=mockupViewKey(),saved=savedMockupPhoto(key);
+      let result;
+      if(!protectedMockupPhoto(key)&&!(saved&&state.productionMountViews?.[key]?.locked)){
+        try{result=await renderMockupExport(true,{maxQuality:quality==='max'});}catch(error){if(!saved)throw error;}
+      }
+      const blob=await prepareDownloadQuality(result?.blob||await savedProductPhotoBlob(saved),quality);
+      const name=result?.filename?.replace(/\.[^.]+$/,'')||'SALMOS-'+productPhotoDownloadBatch().stem+'-vista';
+      triggerPhotoDownload(blob,name+'.'+downloadImageExtension(blob));
+      toast(result?`Imagen descargada · ${result.width} × ${result.height} píxeles`:'Vista guardada descargada','success');
+    }
     catch(err){toast(err.message,'error')}finally{button.innerHTML=label;syncMockupActions();}
   }
   async function addMockupPreviewToProduct(button){
@@ -5115,6 +5201,13 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     }).join('')}</div>`;
   }
   function designOriginHtml(option){const sources=(option?.sources||[]).slice(0,4);return sources.length?`<span class="design-origin-thumbs">${sources.map(s=>`<a href="${apiUrl(`/api/admin/design-assets/${Number(s.sheetAssetId)}/file`)}" target="_blank" rel="noopener" title="Plancha de origen: ${escapeHtml(s.name||s.fileName||'Abrir plancha')}"><img src="${apiUrl(`/api/admin/design-assets/${Number(s.sheetAssetId)}/file`)}" alt="Plancha de origen" loading="lazy"></a>`).join('')}</span>`:''}
+  function syncProductionArtworkRecovery(){
+    const host=qs('#productionSelectedDesigns');if(!host)return;
+    const button=qs('[data-relink-production-design]',host);
+    if(missingProductionArtwork().length){
+      if(!button)host.insertAdjacentHTML('afterbegin','<button type="button" class="btn btn-ghost" data-relink-production-design><i class="fa-solid fa-link" aria-hidden="true"></i> Volver a vincular estampas</button>');
+    }else button?.remove();
+  }
   function renderProductionSelectedDesigns(){
     const host=qs('#productionSelectedDesigns');if(!host)return;
     const scroll=host.scrollTop,visibleLayers=new Set(mockupLayers().map(layer=>layer.item.layerId));host.innerHTML=state.productionDesignsSelected.some(item=>visibleLayers.has(item.layerId))?`${state.productionDesignsSelected.map((x,i)=>{
@@ -5122,9 +5215,8 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       return productionSelectedDesignRow(x,i,d,option,unitCost);
     }).join('')}`:'<p class="muted">Elegí estampas en la galería de arriba. Podés repetir el mismo diseño.</p>';
     host.insertAdjacentHTML('afterbegin',mockupReferenceRow());host.insertAdjacentHTML('beforeend',(state.productionTextLayers||[]).filter(item=>visibleLayers.has(item.layerId)).map(item=>`<div class="production-text-selected-row"><button type="button" class="btn btn-ghost" data-select-mockup-layer="text-${item.layerId}" style="font-family:${escapeHtml(window.SalmosText.font(item).family)}">${escapeHtml(window.SalmosText.content(item)||'Texto')}</button><button type="button" class="icon-btn" data-remove-production-text="${item.layerId}" aria-label="Quitar texto"><i class="fa-solid fa-trash-can"></i></button></div>`).join(''));
-    if(missingProductionArtwork().length){
-      host.insertAdjacentHTML('afterbegin','<button type="button" class="btn btn-ghost" data-relink-production-design><i class="fa-solid fa-link" aria-hidden="true"></i> Volver a vincular estampas</button>');
-    }
+    syncProductionArtworkRecovery();
+    host.insertAdjacentHTML('afterbegin',`<p id="mockupSavedPhotoNote" class="muted" ${protectedMockupPhoto()?'':'hidden'}>Se muestra la foto guardada de esta vista. Recuperá el archivo original para editar sus capas.</p>`);
     host.scrollTop=scroll;renderMockupLayerControls();syncProductionPublicationDefaults();calcProductionBuilderCost();refreshMockupPreview().catch(err=>toast(err.message,'error'));
   }
   function productionHasModelPrints(){return Object.entries(state.productionMountViews||{}).some(([key,view])=>!view.removed&&mockupBaseAsset(view.baseId)?.gender!=='Producto'&&mockupBaseAsset(view.baseId)&&((key===mockupViewKey()?mockupLayers().map(layer=>layer.item):view.layers||[]).some(item=>item.kind!=='text')));}
@@ -5133,7 +5225,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const views=state.productionMountViews||{},current=mockupViewKey(),groups=new Map(),assigned=new Set();
     const add=(rows,baseId,priority)=>{const base=mockupBaseAsset(baseId),product=base?.gender==='Producto',occurrences=new Map();for(const item of rows){if(item.kind==='text')continue;if(item.layerId)assigned.add(item.layerId);const identity=[Number(item.designAssetId),item.printSide|| (base?.pose==='back'?'back':'front')].join(':'),ordinal=occurrences.get(identity)||0;occurrences.set(identity,ordinal+1);if(!productionDesignCountsCost(item,baseId))continue;const key=(product?'product:':'model:')+identity+':'+ordinal,prior=groups.get(key);if(!prior||priority>prior.priority)groups.set(key,{item,priority});}};
     for(const [key,view] of Object.entries(views)){if(!view.removed&&key!==current)add(view.layers||[],view.baseId,1);}
-    add(mockupLayers().filter(layer=>layer.item.kind!=='text').map(layer=>layer.item),mockupBaseAsset()?.id,3);
+    add(protectedMockupPhoto(current)?views[current]?.layers||[]:mockupLayers().map(layer=>layer.item),mockupBaseAsset()?.id,3);
     const unassigned=(state.productionDesignsSelected||[]).filter(item=>!assigned.has(item.layerId)&&!Object.values(views).some(view=>(view.layers||[]).some(layer=>layer.layerId===item.layerId)));
     const fallback=new Map();for(const item of unassigned){const placementKeys=Object.keys(item.mockupPlacements||{}),keys=placementKeys.filter(key=>!views[key]?.removed);if(!placementKeys.length)keys.push('legacy');for(const key of keys){if(!fallback.has(key))fallback.set(key,[]);fallback.get(key).push(item);}}for(const [key,rows] of fallback)add(rows,views[key]?.baseId||(/^base:/.test(key)?Number(key.slice(5)):null),0);return [...groups.values()].map(entry=>entry.item);
   }
@@ -5199,7 +5291,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       warnings.push(`Costo DTF pendiente para ${d.name}. Podés guardar y completarlo más tarde.`);
     }
     let capCost=0;const capVisible=!qs('#productionCapPriceBox')?.classList.contains('hidden'),capMaterial=state.materials.find(m=>Number(m.id)===Number(qs('#mockupCapMaterialSelect')?.value));if(capVisible){if(capMaterial){capCost=Number(capMaterial.average_cost_cents)||0;lines.push(`Gorra: ${money(capCost)}`);if(Number(capMaterial.stock_qty)+(Number(state.productionEditingJob?.materials?.find(row=>Number(row.material_id)===Number(capMaterial.id))?.quantity_used)||0)<finalQty){const msg='Revisá el stock de gorras antes de iniciar producción.';if(stockKind==='physical')missing.push(msg);else warnings.push(msg)}}else{const msg='Elegí la materia prima de la gorra para estimar su costo.';if(stockKind==='physical')missing.push(msg);else warnings.push(msg)}}materialCost+=capCost;
-    const unitCost=Math.ceil((materialCost+printCost)/100)*100,baseSale=pesosToCents(qs('#productionSalePrice')?.value||0),capSale=capVisible?pesosToCents(qs('#mockupCapSalePrice')?.value||0):0,sale=baseSale+capSale,profit=sale-unitCost,margin=sale>0?(profit/sale)*100:0;return {unitCost,materialCost:Math.round(materialCost),printCost:Math.ceil(printCost/100)*100,baseSale,capSale,capCost,sale,profit,margin,lines,missing,warnings,finalQty,stockKind,virtualCost};
+    const savedCost=state.productionEditingProduct?.cost_cents,unitCost=missingProductionArtwork().length&&savedCost!=null?Number(savedCost):Math.ceil((materialCost+printCost)/100)*100,baseSale=pesosToCents(qs('#productionSalePrice')?.value||0),capSale=capVisible?pesosToCents(qs('#mockupCapSalePrice')?.value||0):0,sale=baseSale+capSale,profit=sale-unitCost,margin=sale>0?(profit/sale)*100:0;return {unitCost,materialCost:Math.round(materialCost),printCost:Math.ceil(printCost/100)*100,baseSale,capSale,capCost,sale,profit,margin,lines,missing,warnings,finalQty,stockKind,virtualCost};
   }
   function calcProductionBuilderCost(){
     const host=qs('#productionBuilderCost');if(!host)return;
@@ -5343,7 +5435,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const colors=uniqOptions(products.filter(product=>productionListMatches(product,null,true)||state.productionJobs.some(job=>Number(job.product_id)===Number(product.id)&&productionListMatches(product,job,true))).flatMap(product=>productionListVariants(product).map(variant=>variant.color))).sort((a,b)=>a.localeCompare(b,'es'));qs('#productionQuickColors').innerHTML=colors.map(color=>`<button type="button" class="product-quick-color ${photoColor(filter.color)===photoColor(color)?'active':''}" data-production-list-color="${escapeHtml(color)}" aria-pressed="${photoColor(filter.color)===photoColor(color)}" title="${escapeHtml(color)}" aria-label="${escapeHtml(color)}"><span class="color-dot" style="--swatch:${escapeHtml(colorSwatch(color))}" aria-hidden="true"></span></button>`).join('');qs('#productionListCount').textContent=`${jobs.length} trabajos · ${saved.length} productos armados`;qsa('[data-production-list-color-option]').forEach(button=>button.setAttribute('aria-pressed',String(photoColor(button.dataset.productionListColorOption)===photoColor(filter.color))));prepareProductionTables();
   }
   async function renderProduction(){const seq=state.productionPageSeq=(state.productionPageSeq||0)+1;if(state.productionSection==='photos'){await loadMontagePhotos();if(seq===state.productionPageSeq)renderProductionPhotosPage();return;}const [jobs,products,stock]=await Promise.all([api('/api/admin/production'),api('/api/admin/products'),api('/api/admin/stock')]);if(seq!==state.productionPageSeq)return;state.productionJobs=jobs.items||[];state.products=products.items||[];state.productionListStock=stock.items||[];state.stockItems=state.productionListStock;qs('#adminContent').innerHTML=`${productionPageHeader()}${productionListFiltersHtml()}<div id="productionListContent"></div>`;const toolbar=qs('.production-page-toolbar'),bar=qs('.production-list-filter-bar');if(toolbar&&bar)toolbar.insertBefore(bar,qs('.production-page-actions',toolbar));renderProductionListContent();}
-  async function openProductionDialog(showDialog=true){state.productionDraftClosing=false;clearTimeout(productionDraftTimer);productionDraftOfferPending=false;delete state.productionDraftKey;state.productionBaselineFingerprint='';state.productionStockDrafts={};delete qs('#productionQuantity').dataset.stockDraftKey;state.mockupClipboard=null;state.mockupChoosingCenter=false;state.mockupHistory=[];state.mockupFuture=[];state.productionPrintRateDirty=false;qs('#productionPrintType').value='dtf_textile';qs('#productionPrintRate').value='10000';state.productionAutoName='';state.productionAutoDescription='';state.productionDescriptionDirty=false;delete state.mockupPreferredBaseId;delete state.mockupPreferredBackgroundId;state.productionEditingProduct=null;state.productionBook=null;state.productionAudiences=[];state.productionAudienceDirty=false;state.productionQueuedDesigns=[];state.productionVirtualMaterial=null;state.productionEditingJob=null;state.productionCreatedProductId=null;state.productionCreatedJobId=null;state.productionPendingStart=null;state.productionSavedPhotoBases=[];state.productionMountViews={};state.mockupVisibleLayerIds=null;state.productionRemovedMediaIds=[];state.productionMountRevision=0;state.productionMountSaveToken=crypto.randomUUID();state.productionLimitMaterialPhotos=true;qs('#productionDialogTitle').textContent='Armar producto terminado';qs('#productionStockNote').textContent='Las cantidades de stock real se cargan en Productos. El stock virtual permite preparar el catálogo de variantes.';await Promise.all([ensureCategories(),ensureCostingData(true),loadMockupAssets(true),loadGarmentPhotos(),api('/api/admin/products').then(d=>{state.products=d.items||[]})]);syncProductionCustomTypes();state.productionMaterialFilters={};(state.designTagFilters??={}).production=[];state.productionDesignSearch='';state.productionDesignSearchOpen=false;state.productionDesignSalmosOnly=false;state.productionMaterialsSelected=[];state.productionDesignsSelected=[];state.productionTextLayers=[];state.mockupCapDesign=null;state.mockupSelectedLayer='';state.productionPriceDirty=false;state.productionAutoPrice=null;state.productionShippingDirty=false;state.mediaItems=[];state.newFiles=[];state.mediaHostId='productionMediaOrderList';qs('#productionQuantity').value='1';qs('#productionWaste').value='10';qs('#productionSalePrice').value='';qs('#productionNotes').value='';qs('#productionProductName').value='';qs('#productionPublicationVariant').value='';qs('#productionCategory').value='';qs('#productionStockKind').value='to_stock';qs('#productionStatus').value='published';state.mockupVariantFilters={};state.mockupPointer=null;state.mockupTool='move';state.mockupCalibration=null;state.productionMeasureEditIndex=null;qs('#mockupBaseSelect').value='';qs('#mockupBackgroundSelect').value='';qs('#mockupCapSalePrice').value='';qs('#mockupCapMaterialSelect').value='';state.mockupZoom=1;state.mockupPanX=0;state.mockupPanY=0;applyMockupZoom();['productionDescription','productionMeaning','productionVerse','productionVerseReference','productionCapacity','productionWeight','productionHeight','productionWidth','productionDepth'].forEach(id=>{const el=qs(`#${id}`);if(el)el.value=''});['productionIsNew','productionFeatured','productionBestseller'].forEach(id=>{const el=qs(`#${id}`);if(el)el.checked=false});renderProductionMaterialGallery();renderProductionSelectedMaterials();renderProductionDesignGallery();renderProductionSelectedDesigns();renderMockupStudioOptions();refreshMockupPreview().catch(()=>{});applyProductionShippingDefaults(true);renderProductionVariantStock();prepareProductionTables();setProductionTab(1);window.SalmosBook.load(null);window.SalmosBookDigitalAdmin.load(null);renderProductionAudiences();if(showDialog){await prepareProductionEditor();}}
+  async function openProductionDialog(showDialog=true){state.mockupPreviewFallbacks=new Set();state.mockupUnavailableOriginals=new Set();state.productionDraftClosing=false;clearTimeout(productionDraftTimer);productionDraftOfferPending=false;delete state.productionDraftKey;state.productionBaselineFingerprint='';state.productionStockDrafts={};delete qs('#productionQuantity').dataset.stockDraftKey;state.mockupClipboard=null;state.mockupChoosingCenter=false;state.mockupHistory=[];state.mockupFuture=[];state.productionPrintRateDirty=false;qs('#productionPrintType').value='dtf_textile';qs('#productionPrintRate').value='10000';state.productionAutoName='';state.productionAutoDescription='';state.productionDescriptionDirty=false;delete state.mockupPreferredBaseId;delete state.mockupPreferredBackgroundId;state.productionEditingProduct=null;state.productionBook=null;state.productionAudiences=[];state.productionAudienceDirty=false;state.productionQueuedDesigns=[];state.productionVirtualMaterial=null;state.productionEditingJob=null;state.productionCreatedProductId=null;state.productionCreatedJobId=null;state.productionPendingStart=null;state.productionSavedPhotoBases=[];state.productionMountViews={};state.mockupVisibleLayerIds=null;state.productionRemovedMediaIds=[];state.productionMountRevision=0;state.productionMountSaveToken=crypto.randomUUID();state.productionLimitMaterialPhotos=true;qs('#productionDialogTitle').textContent='Armar producto terminado';qs('#productionStockNote').textContent='Las cantidades de stock real se cargan en Productos. El stock virtual permite preparar el catálogo de variantes.';await Promise.all([ensureCategories(),ensureCostingData(true),loadMockupAssets(true),loadGarmentPhotos(),api('/api/admin/products').then(d=>{state.products=d.items||[]})]);syncProductionCustomTypes();state.productionMaterialFilters={};(state.designTagFilters??={}).production=[];state.productionDesignSearch='';state.productionDesignSearchOpen=false;state.productionDesignSalmosOnly=false;state.productionMaterialsSelected=[];state.productionDesignsSelected=[];state.productionTextLayers=[];state.mockupCapDesign=null;state.mockupSelectedLayer='';state.productionPriceDirty=false;state.productionAutoPrice=null;state.productionShippingDirty=false;state.mediaItems=[];state.newFiles=[];state.mediaHostId='productionMediaOrderList';qs('#productionQuantity').value='1';qs('#productionWaste').value='10';qs('#productionSalePrice').value='';qs('#productionNotes').value='';qs('#productionProductName').value='';qs('#productionPublicationVariant').value='';qs('#productionCategory').value='';qs('#productionStockKind').value='to_stock';qs('#productionStatus').value='published';state.mockupVariantFilters={};state.mockupPointer=null;state.mockupTool='move';state.mockupCalibration=null;state.productionMeasureEditIndex=null;qs('#mockupBaseSelect').value='';qs('#mockupBackgroundSelect').value='';qs('#mockupCapSalePrice').value='';qs('#mockupCapMaterialSelect').value='';state.mockupZoom=1;state.mockupPanX=0;state.mockupPanY=0;applyMockupZoom();['productionDescription','productionMeaning','productionVerse','productionVerseReference','productionCapacity','productionWeight','productionHeight','productionWidth','productionDepth'].forEach(id=>{const el=qs(`#${id}`);if(el)el.value=''});['productionIsNew','productionFeatured','productionBestseller'].forEach(id=>{const el=qs(`#${id}`);if(el)el.checked=false});renderProductionMaterialGallery();renderProductionSelectedMaterials();renderProductionDesignGallery();renderProductionSelectedDesigns();renderMockupStudioOptions();refreshMockupPreview().catch(()=>{});applyProductionShippingDefaults(true);renderProductionVariantStock();prepareProductionTables();setProductionTab(1);window.SalmosBook.load(null);window.SalmosBookDigitalAdmin.load(null);renderProductionAudiences();if(showDialog){await prepareProductionEditor();}}
   async function ensureProductionPreviewMedia(){
     snapshotActiveMockupView();for(const [key,view] of Object.entries(state.productionMountViews||{}))if(mockupViewHasOutput(view,key))await captureMockupView(view.baseId);
   }
@@ -5384,19 +5476,24 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   }
 
   function missingProductionArtwork(){
-    const available=new Set(state.designAssets.filter(asset=>asset.kind==='individual').map(asset=>Number(asset.id)));
-    return productionArtworkLinks().filter(usage=>!available.has(usage.id));
+    const available=new Set(state.designAssets.map(asset=>Number(asset.id)));
+    return productionArtworkLinks().filter(usage=>!available.has(usage.id)||state.mockupUnavailableOriginals?.has(usage.id));
   }
 
   function chooseArtworkReplacements(missing){
     const dialog=ensureAdminDialog('productionArtworkLinksDialog','Volver a vincular estampas');
     const body=qs('.dialog-body',dialog);
     body.innerHTML=`
-      <p>Elegí en la galería la estampa que corresponde a cada referencia. Se aplicará en las vistas donde estaba colocada.</p>
+      <p>Elegí la estampa de la galería o recuperá su archivo original. El montaje conserva la ubicación y la medida.</p>
       ${missing.length>1?'<label class="field">Estampa por vincular<select class="select" data-artwork-missing></select></label>':''}
       <div class="production-artwork-context" data-artwork-context></div>
       <label class="field">Buscar estampa<input class="input" type="search" placeholder="Buscar en la galería" data-artwork-search></label>
       <div class="production-artwork-options" role="group" aria-label="Estampas disponibles" data-artwork-options></div>
+      ${state.productionEditingProduct?.id?`<label class="field">Recuperar el archivo original
+        <input type="file" class="input" accept="image/png,image/jpeg,image/webp" data-artwork-original>
+      </label><div class="production-artwork-restore" data-artwork-original-preview hidden>
+        <img alt="Estampa original elegida"><label class="field">Etiquetas<input class="input" placeholder="Separadas por coma" data-artwork-original-tags></label>
+      </div>`:''}
       <output data-artwork-choice aria-live="polite"></output>
       <div class="admin-actions">
         <button type="button" class="btn btn-ghost" data-artwork-cancel>Cancelar</button>
@@ -5405,8 +5502,10 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const select=qs('[data-artwork-missing]',body),search=qs('[data-artwork-search]',body),
       gallery=qs('[data-artwork-options]',body),context=qs('[data-artwork-context]',body),
       readout=qs('[data-artwork-choice]',body),apply=qs('[data-artwork-apply]',body);
-    const assets=state.designAssets.filter(asset=>asset.kind==='individual'&&!Number(asset.hidden));
+    const assets=state.designAssets.filter(asset=>asset.kind==='individual'&&!Number(asset.hidden)&&!state.mockupUnavailableOriginals?.has(Number(asset.id)));
     const choices=new Map();
+    const original=qs('[data-artwork-original]',body),preview=qs('[data-artwork-original-preview]',body),tags=qs('[data-artwork-original-tags]',body);
+    let previewUrl;
     const usage=()=>missing.find(item=>item.id===Number(select?.value))||missing[0];
     if(select)for(const row of missing)select.add(new Option(row.name||'Estampa #'+row.id,row.id));
     function paintContext(){
@@ -5431,7 +5530,15 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     function syncChoice(){
       const selected=choices.get(usage().id);
       readout.textContent=selected?`Elegida: ${selected.name||selected.file_name} · ${choices.size} de ${missing.length} referencias`:`${choices.size} de ${missing.length} referencias elegidas`;
-      apply.disabled=choices.size!==missing.length;
+      apply.disabled=!choices.size;
+      if(preview){
+        if(previewUrl)URL.revokeObjectURL(previewUrl);
+        previewUrl=selected?.file?URL.createObjectURL(selected.file):'';
+        preview.hidden=!previewUrl;
+        if(previewUrl)qs('img',preview).src=previewUrl;
+        else qs('img',preview).removeAttribute('src');
+        tags.value=selected?.tags||'';
+      }
     }
     gallery.onclick=event=>{
       const button=event.target.closest('[data-artwork-asset]');
@@ -5442,6 +5549,15 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
       for(const option of gallery.querySelectorAll('button'))option.setAttribute('aria-pressed',String(option===button));
       syncChoice();
     };
+    if(original){
+      original.onchange=()=>{
+        const file=original.files?.[0];
+        if(file)choices.set(usage().id,{file,name:file.name,tags:''});
+        original.value='';
+        paintOptions();
+      };
+      tags.oninput=()=>{const selected=choices.get(usage().id);if(selected?.file)selected.tags=tags.value;};
+    }
     search.oninput=paintOptions;
     if(select)select.onchange=()=>{search.value='';paintContext();paintOptions();};
     qs('[data-artwork-cancel]',body).onclick=()=>dialog.close();
@@ -5449,7 +5565,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     return new Promise(resolve=>{
       let confirmed=false;
       apply.onclick=()=>{confirmed=true;dialog.close();};
-      dialog.addEventListener('close',()=>resolve(confirmed?choices:null),{once:true});
+      dialog.addEventListener('close',()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);resolve(confirmed?choices:null);},{once:true});
       dialog.showModal();
       search.focus({preventScroll:true});
     });
@@ -5459,12 +5575,25 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(!productionArtworkLinks().length)return true;
     if(refresh||missingProductionArtwork().length)await refreshDesignAssetsForDelete();
     const missing=missingProductionArtwork();
-    if(!missing.length)return true;
+    if(!missing.length){renderProductionDesignGallery();renderProductionSelectedDesigns();return true;}
     const replacement=await chooseArtworkReplacements(missing);
     if(!replacement)return false;
     checkpointMockup();
-    for(const {id,layers} of missing){
-      const asset=replacement.get(id),measures=productionMeasureOptions(asset);
+    for(const {id,layers,viewKeys} of missing){
+      let asset=replacement.get(id);
+      if(!asset)continue;
+      if(asset.file){
+        const data=new FormData();
+        data.set('file',asset.file);
+        data.set('tags',asset.tags||'');
+        const productId=Number(state.productionEditingProduct.id),response=await api(`/api/admin/products/${productId}/production-mount/designs/${id}/restore`,{method:'POST',body:data});
+        asset=response.item;
+        state.designAssets=state.designAssets.filter(item=>Number(item.id)!==id).concat(asset);
+        state.mockupUnavailableOriginals?.delete(id);
+      }
+      for(const key of viewKeys)state.mockupPreviewFallbacks?.delete(key);
+      if(Number(asset.id)===id)continue;
+      const measures=productionMeasureOptions(asset);
       for(const layer of layers){
         const size=layer.registeredMeasure25||layer;
         const equivalent=measures.filter(option=>
@@ -5481,7 +5610,6 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
   }
 
   async function finalizeProduction(){
-    if(!await repairProductionArtwork({refresh:true}))return;
     normalizeProductionInventory();
     syncProductionPublicationDefaults();
     window.SalmosBook.refreshSummary();
@@ -5525,6 +5653,18 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     toast(message+(invalidPdf?' · PDF pendiente en el borrador.':''),'success');
     await navigate('production');
   }
+  function productionRecipeDesigns(){
+    const missing=new Set(missingProductionArtwork().map(item=>item.id));
+    const recorded=(state.productionEditingProduct?.recipe?.designs||[]).filter(row=>missing.has(Number(row.design_asset_id)));
+    const designs=productionPhysicalDesigns().filter(item=>!missing.has(Number(item.designAssetId))).map(item=>({
+      designAssetId:Number(item.designAssetId),quantity:Number(item.quantity)||1,
+      widthCm:Number(item.widthCm)||0,heightCm:Number(item.heightCm)||0,
+      measureOptionId:item.measureOptionId||'',measureLabel:item.measureLabel||'',printSide:item.printSide||'front',
+      printMaterialType:item.printMaterialType||undefined,
+      unitPrintCostCents:productionDesignUnitCost(item,state.designAssets.find(asset=>Number(asset.id)===Number(item.designAssetId)))
+    }));
+    return [...designs,...recorded];
+  }
   async function saveProductionBuilder({status,holdStock,cost,persistDigital}){
     normalizeProductionInventory();
     const bookMode=Boolean(cost.bookPlan),primary=productionPrimaryMaterial();
@@ -5537,7 +5677,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     const stockModeChange=holdStock?undefined:productionStockModeChange();
     const variantUpdates=holdStock||pendingStart?undefined:productionVariantUpdates();
     const cat=await ensureProductionCategory(type,status);if(!cat?.id)throw new Error('No pude determinar la categoría del producto.');
-    const capMaterialId=!bookMode&&!qs('#productionCapPriceBox')?.classList.contains('hidden')?Number(qs('#mockupCapMaterialSelect')?.value)||0:0,categoryId=Number(cat.id),recipe={baseMaterialType:state.productionMaterialsSelected.length||state.productionVirtualMaterial?'':state.productionEditingProduct?.recipe?.base_material_type||'',baseMaterialName:state.productionMaterialsSelected.length||state.productionVirtualMaterial?'':state.productionEditingProduct?.recipe?.base_material_name||'',wastePercent:Math.max(0,Number(qs('#productionWaste')?.value)||0),extraCostCents:bookMode?window.SalmosBook.plan().inkCents:Number(state.productionEditingProduct?.recipe?.extra_cost_cents)||0,designs:(bookMode?[]:productionPhysicalDesigns()).map(x=>({designAssetId:Number(x.designAssetId),quantity:Number(x.quantity)||1,widthCm:Number(x.widthCm)||0,heightCm:Number(x.heightCm)||0,measureOptionId:x.measureOptionId||'',measureLabel:x.measureLabel||'',printSide:x.printSide||'front',printMaterialType:x.printMaterialType||undefined,unitPrintCostCents:productionDesignUnitCost(x,state.designAssets.find(d=>Number(d.id)===Number(x.designAssetId)))})),materials:[...state.productionMaterialsSelected.filter(x=>!productionVirtualStock()||state.materials.find(m=>Number(m.id)===Number(x.materialId))?.material_type!==type).map(x=>({materialId:Number(x.materialId),quantity:Number(x.quantity)||1})),...(capMaterialId?[{materialId:capMaterialId,quantity:1}]:[])]};
+    const capMaterialId=!bookMode&&!qs('#productionCapPriceBox')?.classList.contains('hidden')?Number(qs('#mockupCapMaterialSelect')?.value)||0:0,categoryId=Number(cat.id),recipe={baseMaterialType:state.productionMaterialsSelected.length||state.productionVirtualMaterial?'':state.productionEditingProduct?.recipe?.base_material_type||'',baseMaterialName:state.productionMaterialsSelected.length||state.productionVirtualMaterial?'':state.productionEditingProduct?.recipe?.base_material_name||'',wastePercent:Math.max(0,Number(qs('#productionWaste')?.value)||0),extraCostCents:bookMode?window.SalmosBook.plan().inkCents:Number(state.productionEditingProduct?.recipe?.extra_cost_cents)||0,designs:bookMode?[]:productionRecipeDesigns(),materials:[...state.productionMaterialsSelected.filter(x=>!productionVirtualStock()||state.materials.find(m=>Number(m.id)===Number(x.materialId))?.material_type!==type).map(x=>({materialId:Number(x.materialId),quantity:Number(x.quantity)||1})),...(capMaterialId?[{materialId:capMaterialId,quantity:1}]:[])]};
     const variant={color:primary?.color||'',size:materialIsGarment(type)?(primary?.size||''):'',stock:0,stockKind,sku:''};
     const catalog=productionCatalogData(),variants=productionVirtualStock()?(catalog.colors.length?catalog.colors:['']).flatMap(color=>catalog.sizes.map(size=>({color,size,stock:0,stockKind:'to_stock',virtualStock:100,sku:''}))):[variant];if(!productionVirtualStock()&&materialIsGarment(type))variants.push(...catalog.sizes.filter(size=>size!==variant.size).map(size=>({color:variant.color,size,stock:0,stockKind:'untracked',virtualStock:100,sku:''})));
     const payload={name,production_catalog:catalog,show_all_sizes:1,publication_variant:qs('#productionPublicationVariant')?.value.trim()||'',category_id:categoryId,status,price_cents:cost.sale,compare_at_cents:0,cost_cents:cost.unitCost,recipe,short_description:qs('#productionDescription')?.value||'',meaning_text:qs('#productionMeaning')?.value||'',verse_text:qs('#productionVerse')?.value||'',verse_reference:qs('#productionVerseReference')?.value||'',fit:catalog.fit,audience:window.SalmosAudience.serialize(state.productionAudiences||[]),sale_mode:'stock',inventory_stage:'to_print',garment_ready:1,print_ready:bookMode||state.productionDesignsSelected.length?1:0,capacity_ml:Number(qs('#productionCapacity')?.value)||Number(primary?.capacity_ml)||0,is_new:qs('#productionIsNew')?.checked?1:0,is_featured:qs('#productionFeatured')?.checked?1:0,is_bestseller:qs('#productionBestseller')?.checked?1:0,weight_grams:Number(qs('#productionWeight')?.value)||0,height_cm:Number(qs('#productionHeight')?.value)||0,width_cm:Number(qs('#productionWidth')?.value)||0,depth_cm:Number(qs('#productionDepth')?.value)||0,variants};
@@ -7705,7 +7845,7 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
       if(state.designUploadContext==='production'){state.productionDesignSalmosOnly=false;(state.designTagFilters??={}).production=[];state.productionDesignSearch='';state.productionDesignSearchReset=true;const key=mockupBaseAsset()?mockupViewKey():null;state.productionQueuedDesigns??=[];for(const asset of uploaded.filter(asset=>asset.kind==='individual'))state.productionQueuedDesigns.push({id:Number(asset.id),viewKey:key});await placeQueuedProductionDesigns();renderProductionDesignGallery();renderProductionSelectedDesigns();}else if(state.designUploadContext!=='passage')await renderDesigns();
     }finally{restoreControls();button.disabled=false;button.textContent=originalLabel;}
   }
-  function designTagFilterHtml(key,items){const tags=[...new Set(items.flatMap(a=>a.tags||[]))];const selected=state.designTagFilters?.[key]||[];return `<div class="design-filter-line">${designTagPickerHtml('filter-'+key,selected).replace('class="field design-tag-picker"','class="field design-tag-picker design-tag-filter-dropdown"').replace(/data-design-tag-choice value="([^"]*)"/g,(_,tag)=>`data-design-tag-choice data-design-filter="${escapeHtml(key)}" data-tag="${tag}" value="${tag}"`).replace('<label>Etiquetas</label>','<label>Filtrar por etiquetas</label>').replace('Elegir etiquetas','Filtrar etiquetas')}<button type="button" class="icon-btn" data-clear-design-tags="${escapeHtml(key)}" aria-label="Limpiar filtros de etiquetas"><i class="fa-solid fa-eraser"></i></button></div>`;}
+  function designTagFilterHtml(key,items){const tags=designTags(items.flatMap(a=>a.tags||[]));const selected=state.designTagFilters?.[key]||[];return `<div class="design-filter-line">${designTagPickerHtml('filter-'+key,selected,tags).replace('class="field design-tag-picker"','class="field design-tag-picker design-tag-filter-dropdown"').replace(/data-design-tag-choice value="([^"]*)"/g,(_,tag)=>`data-design-tag-choice data-design-filter="${escapeHtml(key)}" data-tag="${tag}" value="${tag}"`).replace('<label>Etiquetas</label>','<label>Filtrar por etiquetas</label>').replace('Elegir etiquetas','Filtrar etiquetas')}<button type="button" class="icon-btn" data-clear-design-tags="${escapeHtml(key)}" aria-label="Limpiar filtros de etiquetas"><i class="fa-solid fa-eraser"></i></button></div>`;}
 
   function designVisible(key,a){if(a.kind==='sheet')return true;return (state.designTagFilters?.[key]||[]).every(tag=>designTags(a.tags||[]).includes(tag)||(tag==='desperdicios'&&designGalleryTags(a,markedWasteDesigns()).includes(tag)))}
   function updateDesignSelectionUI(){
@@ -7721,9 +7861,10 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
   function designSection(title,items,key){
     const gid=`designGallery-${key}`,grouped=key.endsWith('-individual')&&state.designGrouping?.library==='tags';
     const visible=(key.endsWith('-individual')?orderedDesigns(items):items).filter(asset=>designVisible(key,asset)&&productionDesignMatchesSearch(asset,state.designLibrarySearch));
-    return `<details class="design-library-section" data-design-list="${key}" ${(state.designListOpen?.[key]??!key.startsWith('clients'))?'open':''}><summary class="admin-section-head"><h3>${title}</h3><span class="muted">${visible.length} archivos</span><span class="design-fold-label"><span class="when-open" aria-label="Comprimir">⌃</span><span class="when-closed" aria-label="Expandir">⌄</span></span></summary><div class="design-gallery-actions"><button type="button" class="btn btn-ghost" data-select-all-designs="${gid}">Marcar todos</button>${items.some(asset=>asset.kind==='individual')?designTagFilterHtml(key,items.filter(asset=>asset.kind==='individual')):''}</div><div class="horizontal-gallery-shell"><button type="button" class="gallery-arrow gallery-arrow-left" data-scroll-target="${gid}" data-scroll-dir="-1" aria-label="Anterior">‹</button><div class="design-grid ${grouped?'is-tag-grouped':''}" id="${gid}">${grouped?taggedDesignGalleries(visible,'library',designCard):visible.length?visible.map(designCard).join(''):'<div class="empty-state"><strong>Sin diseños en esta sección.</strong></div>'}</div><button type="button" class="gallery-arrow gallery-arrow-right" data-scroll-target="${gid}" data-scroll-dir="1" aria-label="Siguiente">›</button></div></details>`;
+    const open=(state.designListOpen?.[key]??!key.startsWith('clients'))||Boolean(state.designLibrarySearch&&visible.length);
+    return `<details class="design-library-section" data-design-list="${key}" ${open?'open':''}><summary class="admin-section-head"><h3>${title}</h3><span class="muted">${visible.length} archivos</span><span class="design-fold-label"><span class="when-open" aria-label="Comprimir">⌃</span><span class="when-closed" aria-label="Expandir">⌄</span></span></summary><div class="design-gallery-actions"><button type="button" class="btn btn-ghost" data-select-all-designs="${gid}">Marcar todos</button>${items.some(asset=>asset.kind==='individual')?designTagFilterHtml(key,items.filter(asset=>asset.kind==='individual')):''}</div><div class="horizontal-gallery-shell"><button type="button" class="gallery-arrow gallery-arrow-left" data-scroll-target="${gid}" data-scroll-dir="-1" aria-label="Anterior">‹</button><div class="design-grid ${grouped?'is-tag-grouped':''}" id="${gid}">${grouped?taggedDesignGalleries(visible,'library',designCard):visible.length?visible.map(designCard).join(''):'<div class="empty-state"><strong>Sin diseños en esta sección.</strong></div>'}</div><button type="button" class="gallery-arrow gallery-arrow-right" data-scroll-target="${gid}" data-scroll-dir="1" aria-label="Siguiente">›</button></div></details>`;
   }
-  function designGroup(title,items,key){return `<details class="design-library-group" data-design-list="${key}" ${(state.designListOpen?.[key]??!key.startsWith('clients'))?'open':''}><summary class="design-group-head"><h2>${title}</h2><span class="design-fold-label"><span class="when-open" aria-label="Comprimir">⌃</span><span class="when-closed" aria-label="Expandir">⌄</span></span></summary><div class="design-group-body">${designSection('Diseños individuales',items.filter(x=>x.kind==='individual'),key+'-individual')}${designSection('Planchas',items.filter(x=>x.kind==='sheet'),key+'-sheet')}</div></details>`}
+  function designGroup(title,items,key){return `<details class="design-library-group" data-design-list="${key}" ${(state.designListOpen?.[key]??!key.startsWith('clients'))||state.designLibrarySearch&&items.some(asset=>productionDesignMatchesSearch(asset,state.designLibrarySearch))?'open':''}><summary class="design-group-head"><h2>${title}</h2><span class="design-fold-label"><span class="when-open" aria-label="Comprimir">⌃</span><span class="when-closed" aria-label="Expandir">⌄</span></span></summary><div class="design-group-body">${designSection('Diseños individuales',items.filter(x=>x.kind==='individual'),key+'-individual')}${designSection('Planchas',items.filter(x=>x.kind==='sheet'),key+'-sheet')}</div></details>`}
   function designLibraryHost(){return qs('#designGalleryDialog[open] #designGalleryBody')||qs('#adminContent');}
   function dockDesignGalleryToolbar(){
     const dialog=qs('#designGalleryDialog');if(!dialog?.open)return;
@@ -7754,7 +7895,7 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
   async function renderDesigns(){
     state.designListOpen??={};state.designTagFilters??={};qsa('[data-design-list]').forEach(d=>state.designListOpen[d.dataset.designList]=d.open);
     const readRevision=sheetBackgroundRevision;
-    const [d,m,settings]=await Promise.all([api('/api/admin/design-assets'),state.materials.length?Promise.resolve(null):api('/api/admin/materials'),api('/api/admin/settings')]);setDesignAssetList(d.items,readRevision);for(const asset of state.designAssets){const draft=state.designAppearanceDrafts?.['asset-'+asset.id];if(draft?.current)Object.assign(asset,draft.current);}if(m)state.materials=m.items||[];
+    const [d,m,settings]=await Promise.all([api('/api/admin/design-assets',{cache:'no-store'}),state.materials.length?Promise.resolve(null):api('/api/admin/materials'),api('/api/admin/settings')]);setDesignAssetList(d.items,readRevision);if(m)state.materials=m.items||[];
     let saved=[];try{saved=JSON.parse(settings.settings?.design_tag_catalog||'[]')}catch{}const hasTagCatalog=Object.prototype.hasOwnProperty.call(settings.settings||{},'design_tag_catalog');if(hasTagCatalog)state.settings.design_tag_catalog=settings.settings.design_tag_catalog;state.designTagCatalog=[...new Set((hasTagCatalog?(Array.isArray(saved)?saved:[]):['rosas','salmos','celestes','yeshua','cruz',...state.designAssets.flatMap(a=>a.tags||[])]).map(x=>String(x).trim().toLocaleLowerCase('es-AR')).filter(Boolean))];
     paintDesignLibrary();
   }
@@ -7767,17 +7908,13 @@ function designSheetMetrics(width,height,components=[],costCents=1000000){
   async function refreshDesignAssetsForDelete(){
     const readRevision=sheetBackgroundRevision,data=await api('/api/admin/design-assets',{cache:'no-store'});
     setDesignAssetList(data.items,readRevision);
-    for(const asset of state.designAssets){
-      const draft=state.designAppearanceDrafts?.['asset-'+asset.id];
-      if(draft?.current)Object.assign(asset,draft.current);
-    }
     return state.designAssets;
   }
   function designTags(value){const values=Array.isArray(value)?value:String(value||'').split(',');return [...new Set(values.map(x=>String(x).trim().toLocaleLowerCase('es-AR')).filter(Boolean))]}
   function designPickerSelections(root){return designTags(qsa('[data-design-tag-choice]:checked',root||document).map(el=>el.value))}
-  function designTagPickerHtml(key,selected=[]){
+  function designTagPickerHtml(key,selected=[],availableTags=[]){
     if(!Array.isArray(state.designTagCatalog)){let saved;try{saved=JSON.parse(state.settings.design_tag_catalog||'null')}catch{}state.designTagCatalog=designTags(Array.isArray(saved)?saved:['rosas','salmos','celestes','yeshua','cruz',...state.designAssets.flatMap(a=>a.tags||[])]);}
-    const tags=designTags(selected),list=[...new Set([...state.designTagCatalog,...tags,...(key.startsWith('filter-')&&markedWasteDesigns().size?['desperdicios']:[])])];
+    const tags=designTags(selected),list=[...new Set([...state.designTagCatalog,...availableTags,...tags,...(key.startsWith('filter-')&&markedWasteDesigns().size?['desperdicios']:[])])];
     return `<div class="field design-tag-picker" data-design-tag-picker="${escapeHtml(key)}"><label>Etiquetas</label><details ${key.startsWith('filter-')?'':'open'}><summary>${tags.length?escapeHtml(tags.join(', ').toLocaleUpperCase('es-AR')):'Elegir etiquetas'}</summary><div class="design-tag-dropdown"><div class="design-tag-search-row"><input class="input" data-design-tag-new type="search" placeholder="Buscar o agregar" aria-label="Buscar o agregar etiqueta"><button type="button" class="icon-btn" data-design-tag-add aria-label="Agregar etiqueta"><i class="fa-solid fa-plus"></i></button><button type="button" class="icon-btn" data-design-tag-manage aria-label="Editar opciones" title="Editar opciones"><i class="fa-solid fa-pen"></i></button><button type="button" class="icon-btn" data-design-tag-done aria-label="Cerrar lista" title="Cerrar lista"><i class="fa-solid fa-check"></i></button></div><div class="design-tag-picker-options">${list.map((tag,index)=>`<div class="design-tag-picker-row" draggable="true" ${state.designTagCatalog.includes(tag)?`data-sort-design-tag="${escapeHtml(tag)}" title="Arrastrar para ordenar"`:'data-derived-tag'}><label class="design-tag-button16"><input type="checkbox" data-design-tag-choice value="${escapeHtml(tag)}" ${tags.includes(tag)?'checked':''}><span>${escapeHtml(tag.toLocaleUpperCase('es-AR'))}</span></label><input class="input" data-design-tag-value value="${escapeHtml(tag)}" aria-label="Editar etiqueta ${escapeHtml(tag)}"><button type="button" class="icon-btn" data-design-tag-save data-index="${index}" aria-label="Guardar etiqueta"><i class="fa-solid fa-check"></i></button><button type="button" class="icon-btn" data-design-tag-delete data-index="${index}" aria-label="Eliminar ${escapeHtml(tag)}"><i class="fa-solid fa-trash-can"></i></button></div>`).join('')}</div></div></details></div>`;
   }
   function bindDesignTagSorting(){
@@ -9171,10 +9308,22 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   async function deletePurchaseFromUI(id){if(!confirm('¿Eliminar esta compra y sus egresos de Caja? Se descontará la cantidad recibida del stock.'))return;await api(`/api/admin/purchases/${Number(id)}`,{method:'DELETE'});qs('#purchaseReviewDialog')?.close();state.costingLoaded=false;state.mockupAssetsLoaded=false;toast('Compra eliminada','success');await renderPurchases();}
   async function deleteSelectedProducts(){const ids=[...(state.selectedProductIds||[])];if(!ids.length)return;if(!confirm(`¿Eliminar ${ids.length} producto${ids.length===1?'':'s'} marcado${ids.length===1?'':'s'}?`))return;const button=qs('#deleteSelectedProductsBtn');if(button)button.disabled=true;const failures=[];for(const id of ids){try{await api(`/api/admin/products/${id}`,{method:'DELETE'});state.selectedProductIds.delete(id);}catch(error){failures.push(`#${id}: ${error.message}`);}}await renderProducts();toast(failures.length?failures.join('\n'):'Productos eliminados',failures.length?'error':'success');}
   function triggerPhotoDownload(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+  async function savedProductPhotoBlob(photo){
+    if(photo?.file)return photo.file;
+    if(!photo?.url)throw new Error('Elegí una foto guardada del producto.');
+    const response=await fetch(apiUrl(photo.url),{credentials:'include'});
+    if(!response.ok)throw new Error('No se pudo descargar la foto guardada del producto.');
+    return response.blob();
+  }
   async function productPhotoBlob(product,photo,background,color){
-    const fetchBlob=async url=>{const response=await fetch(apiUrl(url),{credentials:'include'});if(!response.ok)throw new Error('No se pudo descargar una foto del producto.');return response.blob();};
-    if(background==='original')return fetchBlob(photo.url);
-    let foreground;if(photo.foreground_url)foreground=await fetchBlob(photo.foreground_url);else{const project=product.mount?.project,entry=Object.entries(project?.views||{}).find(([,v])=>Number(v.outputMediaId)===Number(photo.id));if(!entry)throw new Error('Esta foto no tiene una versión sin fondo guardada. Podés descargarla con su fondo original.');foreground=await renderStoredPhotoForeground(project,entry[0],entry[1],false,product.id);}
+    if(background==='original')return savedProductPhotoBlob(photo);
+    let foreground;
+    if(photo.foreground_url)foreground=await savedProductPhotoBlob({url:photo.foreground_url}).catch(()=>null);
+    if(!foreground){
+      const project=product.mount?.project,entry=Object.entries(project?.views||{}).find(([,v])=>Number(v.outputMediaId)===Number(photo.id));
+      try{if(entry)foreground=await renderStoredPhotoForeground(project,entry[0],entry[1],false,product.id);}catch{}
+      if(!foreground)throw new Error('Esta vista está disponible para descargar con Fondo original.');
+    }
     if(background==='transparent')return foreground;
     const image=new Image(),url=URL.createObjectURL(foreground);try{image.src=url;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const ctx=canvas.getContext('2d');if(background.startsWith('asset:')){const asset=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(background.slice(6)));if(!asset)throw new Error('El fondo elegido no está disponible.');drawContained(ctx,await loadMockupImage(asset),0,0,canvas.width,canvas.height,true);}else{ctx.fillStyle=background==='white'?'#ffffff':background==='black'?'#000000':color;ctx.fillRect(0,0,canvas.width,canvas.height);}ctx.drawImage(image,0,0);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo exportar la foto.');return blob;}finally{URL.revokeObjectURL(url);}
   }
