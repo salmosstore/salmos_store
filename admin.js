@@ -5641,6 +5641,7 @@ ${differences.map(([kind,change])=>`Stock ${kind==='physical'?'real':'virtual'}:
     if(!await reviewProductionPhotoMaterials())return;
     await persistProductionDraft(false);
     const result=await saveProductionBuilder({status,holdStock:status==='draft'||materialIssues.length>0,cost,persistDigital:!invalidPdf});
+    if(status==='published')void prepareProductShareCover(result.productId).catch(()=>{});
     if(invalidPdf){
       qs('#productionStatus').value=status;
       await persistProductionDraft(false);
@@ -9495,7 +9496,17 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const sequence=state.productGallerySequence=(state.productGallerySequence||0)+1;const {item:product}=await api(`/api/admin/products/${Number(id)}`);if(sequence!==state.productGallerySequence)return;if(!product)throw new Error('Producto no encontrado.');
     const photos=(product.images||state.stockGroupPhotos?.['product:'+id]||[]).filter(photo=>photo.media_type!=='video').map(photo=>({...photo}));if(!photos.length)return;
     const dialog=ensureAdminDialog('productGalleryDialog',product.name||'Galería');dialog.classList.add('product-gallery-dialog');state.productGallery={product,photos};
-    qs('.dialog-body',dialog).innerHTML=`<section class="product-share-card storefront-export"><div class="product-large-gallery">${photos.map((photo,index)=>`<img crossorigin="use-credentials" src="${escapeHtml(apiUrl(photo.url))}" alt="${escapeHtml(product.name||'Producto')} · ${index+1}">`).join('')}</div><div class="product-gallery-caption">${product.verse_text?`<div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text)}</div>${product.verse_reference?`<div class="detail-verse-reference">${escapeHtml(product.verse_reference)}</div>`:''}</div>`:''}${productGalleryDetails(product)?`<small class="product-gallery-fabric product-gallery-details">${escapeHtml(productGalleryDetails(product))}</small>`:''}<strong class="product-gallery-price">${money(product.price_cents)}</strong></div></section><div class="admin-actions product-gallery-share-actions"><button type="button" class="icon-btn" data-download-gallery-card title="Descargar imagen" aria-label="Descargar imagen"><i class="fa-solid fa-download"></i></button><button type="button" class="icon-btn" data-share-gallery-card title="Compartir en redes" aria-label="Compartir en redes"><i class="fa-solid fa-share-nodes"></i></button><span role="status" data-gallery-status></span></div>`;dialog.showModal();
+    const published=product.status==='published';
+    const shareActions=published?`
+      <button type="button" class="icon-btn" data-share-gallery-card title="Compartir en redes" aria-label="Compartir en redes"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" data-copy-gallery-link title="Copiar enlace" aria-label="Copiar enlace"><i class="fa-solid fa-link" aria-hidden="true"></i></button>`:'';
+    qs('.dialog-body',dialog).innerHTML=`<section class="product-share-card storefront-export"><div class="product-large-gallery">${photos.map((photo,index)=>`<img crossorigin="use-credentials" src="${escapeHtml(apiUrl(photo.url))}" alt="${escapeHtml(product.name||'Producto')} · ${index+1}">`).join('')}</div><div class="product-gallery-caption">${product.verse_text?`<div class="detail-verse-centered"><div class="detail-verse-text">${escapeHtml(product.verse_text)}</div>${product.verse_reference?`<div class="detail-verse-reference">${escapeHtml(product.verse_reference)}</div>`:''}</div>`:''}${productGalleryDetails(product)?`<small class="product-gallery-fabric product-gallery-details">${escapeHtml(productGalleryDetails(product))}</small>`:''}<strong class="product-gallery-price">${money(product.price_cents)}</strong></div></section>
+      <div class="admin-actions product-gallery-share-actions">
+        <button type="button" class="icon-btn" data-download-gallery-card title="Descargar imagen" aria-label="Descargar imagen"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+        ${shareActions}
+      </div>`;
+    dialog.showModal();
+    if(published)void prepareProductShareCover(product.id).catch(()=>{});
   }
   function productGalleryFit(product){
     const ids=(product.recipe?.materials||[]).map(item=>Number(item.material_id??item.materialId)),materials=state.materials.filter(item=>ids.includes(Number(item.id))),garment=materials.find(item=>materialIsGarment(item.material_type)),category=normalizeCategoryKey([product.category_name,product.category_slug,product.product_type].filter(Boolean).join(' '));
@@ -9542,19 +9553,53 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.png'};
     }finally{probe?.remove();images.forEach(image=>image.close?.());}
   }
-  async function shareProductGalleryCard(button,share=false){
-    const gallery=state.productGallery,product=gallery.product;
-    if(!share){
+  async function productShareCoverJpeg(photo){
+    const bitmap=await createImageBitmap(await savedProductPhotoBlob(photo));
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=800;
+    try{
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#fbf3e4';
+      ctx.fillRect(0,0,800,800);
+      const scale=Math.min(800/bitmap.width,800/bitmap.height);
+      const width=bitmap.width*scale,height=bitmap.height*scale;
+      ctx.drawImage(bitmap,(800-width)/2,(800-height)/2,width,height);
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+      if(!blob)throw new Error('No se pudo generar la vista previa.');
+      return blob.size<=300000?blob:resizePhotoToLimit(blob,299999,'image/jpeg');
+    }finally{bitmap.close?.();canvas.width=canvas.height=0;}
+  }
+  const productShareCoverJobs=new Map();
+  function prepareProductShareCover(productId){
+    const id=Number(productId),pending=productShareCoverJobs.get(id);
+    if(pending)return pending;
+    const route='/api/admin/products/'+id+'/share-cover';
+    const prepare=async()=>{
+      for(let attempt=0;attempt<2;attempt++){
+        const {ready,image}=await api(route,{cache:'no-store'});
+        if(ready||!image)return;
+        const form=new FormData();
+        form.set('file',await productShareCoverJpeg(image),'vista-previa.jpg');
+        form.set('version',image.version);
+        try{await api(route,{method:'PUT',body:form});return;}
+        catch(error){if(error.status!==409||attempt===1)throw error;}
+      }
+    };
+    const job=prepare().finally(()=>productShareCoverJobs.delete(id));
+    productShareCoverJobs.set(id,job);
+    return job;
+  }
+
+  async function productGalleryAction(button){
+    const {product}=state.productGallery;
+    if(button.hasAttribute('data-download-gallery-card')){
       const sequence=state.productDownloadSequence=(state.productDownloadSequence||0)+1;
       showProductPhotoDownload({product,sequence,initialChoice:'multiple'});
       return;
     }
-    button.disabled=true;const status=qs('[data-gallery-status]');try{
-      const result=await renderProductGalleryCard(gallery),file=new File([result.blob],result.name,{type:'image/png'});
-      if(navigator.canShare?.({files:[file]})){await navigator.share({title:product.name,files:[file]});}
-      else{const dialog=ensureAdminDialog('productGalleryShareDialog','Compartir producto'),url=new URL('/'+String(product.slug||product.name||'producto').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,''),location.origin);qs('.dialog-body',dialog).innerHTML='<div class="admin-actions"><button type="button" class="btn btn-primary" data-save-share-card>Descargar imagen</button><a class="btn btn-ghost" data-share-wa target="_blank" rel="noopener">WhatsApp</a><a class="btn btn-ghost" data-share-fb target="_blank" rel="noopener">Facebook</a><button type="button" class="btn btn-ghost" data-copy-share-link>Copiar enlace</button></div>';qs('[data-share-wa]',dialog).href='https://wa.me/?text='+encodeURIComponent(product.name+' · '+money(product.price_cents)+(product.status==='published'?' '+url.href:''));qs('[data-share-fb]',dialog).href='https://www.facebook.com/sharer/sharer.php?u='+encodeURIComponent(url.href);qs('[data-share-fb]',dialog).hidden=product.status!=='published';qs('[data-save-share-card]',dialog).onclick=()=>triggerPhotoDownload(result.blob,result.name);qs('[data-copy-share-link]',dialog).onclick=()=>navigator.clipboard.writeText(url.href).then(()=>toast('Enlace copiado','success')).catch(error=>toast(error.message,'error'));dialog.showModal();}
-      if(status)status.textContent='';
-    }catch(error){if(error.name!=='AbortError'&&status)status.textContent=error.message;}finally{button.disabled=false;}
+    const copyOnly=button.hasAttribute('data-copy-gallery-link');
+    const result=await window.SalmosProductSharing.share(product,{apiBase:API,copyOnly});
+    if(result==='copied')toast('Enlace copiado.','success');
   }
   function applyCanvasBrightness(ctx,canvas,value,saturation=100){const brightness=Math.max(0,Math.min(200,Number(value)||0));saturation=Math.max(0,Math.min(200,Number(saturation)||0));if(brightness===100&&saturation===100)return;const temp=document.createElement('canvas');temp.width=canvas.width;temp.height=canvas.height;const paint=temp.getContext('2d');paint.drawImage(canvas,0,0);ctx.save();ctx.clearRect(0,0,canvas.width,canvas.height);ctx.filter=`brightness(${brightness/100}) saturate(${saturation/100})`;ctx.drawImage(temp,0,0);ctx.restore();}
   function sizeFullscreenPreview(){const dialog=qs('#productionDialog'),frame=qs('.production-preview-frame');if(!dialog||!frame)return;if(!dialog.classList.contains('production-editor-fullscreen')){frame.style.removeProperty('height');return;}const column=qs('.production-mockup-preview-column'),header=qs('.dialog-head',dialog);let used=(header&&getComputedStyle(header).display!=='none'?header.getBoundingClientRect().height:0)+24;for(const child of column?.children||[])if(child!==frame&&getComputedStyle(child).display!=='none')used+=child.getBoundingClientRect().height+8;const height=Math.max(160,(window.visualViewport?.height||window.innerHeight)-used);frame.style.setProperty('height',height+'px','important');}
@@ -9721,7 +9766,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(button.hasAttribute('data-bulk-visible-products')){const ids=qsa('#adminProductsTable [data-product-id]').map(card=>Number(card.dataset.productId)),all=ids.length&&ids.every(id=>state.selectedProductIds.has(id));for(const id of ids)all?state.selectedProductIds.delete(id):state.selectedProductIds.add(id);renderUnifiedProducts();return;}
       if(button.hasAttribute('data-delete-card-product')){if(!confirm('¿Eliminar este producto?'))return;await api('/api/admin/products/'+Number(button.dataset.deleteCardProduct),{method:'DELETE'});state.selectedProductIds?.delete(Number(button.dataset.deleteCardProduct));await renderProducts();return;}
       if(button.id==='newManualSaleBtn'){event.stopImmediatePropagation();await openManualSale();return;}
-      if(button.hasAttribute('data-download-gallery-card')||button.hasAttribute('data-share-gallery-card')){await shareProductGalleryCard(button,button.hasAttribute('data-share-gallery-card'));return;}
+      if(button.matches('[data-download-gallery-card],[data-share-gallery-card],[data-copy-gallery-link]')){await productGalleryAction(button);return;}
     }catch(error){toast(error.message,'error');}
   },true);
 

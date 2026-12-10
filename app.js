@@ -15,7 +15,6 @@
   }
   function productPathKey(value='') { return productPathSegment(value).toLowerCase(); }
   function productSharePath(product) { return `/${productPathSegment(product?.slug||product?.name||'producto')}`; }
-  function productShareUrl(product) { return `${location.origin}${productSharePath(product)}`; }
   function currentProductPathKey() {
     const raw=decodeURIComponent(location.pathname||'/').replace(/^\/+|\/+$/g,'');
     if(!raw || /^(index\.html?|admin\.html?|404\.html?)$/i.test(raw) || raw.includes('/')) return '';
@@ -1227,35 +1226,8 @@
     toast('Ese producto no está disponible o el enlace cambió.','error');
   }
 
-  function isMobileShareDevice() {
-    return Boolean(
-      navigator.userAgentData?.mobile ||
-      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-      (window.matchMedia?.('(pointer: coarse)').matches && window.innerWidth < 900)
-    );
-  }
-
   async function copyLink(text, successMessage='Link copiado') {
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        throw new Error('Clipboard API no disponible');
-      }
-    } catch {
-      const input = document.createElement('textarea');
-      input.value = text;
-      input.setAttribute('readonly', '');
-      input.style.position = 'fixed';
-      input.style.opacity = '0';
-      input.style.pointerEvents = 'none';
-      document.body.appendChild(input);
-      input.select();
-      input.setSelectionRange(0, input.value.length);
-      const ok = document.execCommand?.('copy');
-      input.remove();
-      if (!ok) throw new Error('No se pudo copiar');
-    }
+    await window.SalmosProductSharing.copyUrl(text);
     toast(successMessage, 'success');
   }
 
@@ -1279,54 +1251,11 @@
   }
 
   async function shareSelectedProduct() {
-    const p=state.selectedProduct;if(!p)return;
-    const url=productShareUrl(p);
-    const verse=[p.verse_text,p.verse_reference].filter(Boolean).join('\n');
-    const text=[
-      `Mirá ${p.name} en SALMOS`,
-      url,
-      verse
-    ].filter(Boolean).join('\n\n');
-
-    // En PC copiamos directamente el enlace del producto.
-    // No dependemos del menú de compartir de Chrome/Windows.
-    if (!isMobileShareDevice()) {
-      try { await copyLink(url, 'Link del producto copiado'); }
-      catch { toast(url); }
-      return;
-    }
-
-    // En celular mantenemos FOTO + NOMBRE + LINK + VERSÍCULO.
-    // No enviamos además el parámetro "url" cuando va la foto,
-    // porque WhatsApp terminaba mostrando el enlace dos veces.
-    if (navigator.share) {
-      try {
-        const imageUrl = firstProductImage(p);
-        const file = imageUrl ? await fetchShareFile(imageUrl, `${p.name}-salmos`) : null;
-
-        if (file && navigator.canShare?.({ files:[file] })) {
-          await navigator.share({
-            title:`${p.name} · SALMOS`,
-            text,
-            files:[file]
-          });
-          return;
-        }
-
-        // Si ese celular no admite compartir la foto como archivo,
-        // compartimos el mismo contenido una sola vez.
-        await navigator.share({
-          title:`${p.name} · SALMOS`,
-          text
-        });
-        return;
-      } catch (err) {
-        if (err?.name==='AbortError') return;
-      }
-    }
-
-    try { await copyLink(url, 'Link del producto copiado'); }
-    catch { toast(url); }
+    const product=state.selectedProduct;if(!product)return;
+    try{
+      const result=await window.SalmosProductSharing.share(product,{apiBase:API});
+      if(result==='copied')toast('Enlace copiado.','success');
+    }catch(error){toast(error.message,'error');}
   }
 
   function firstAvailableVariant(p, color) {
