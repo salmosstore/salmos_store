@@ -93,6 +93,12 @@ body:not(.store-home-view):not(.wholesale-view) .storefront-page-offer,.store-or
 .storefront #productModal .detail-gallery-scroll[data-photo-background="none"] .detail-media-strip {
   background-color:transparent;
 }
+.storefront {
+  --product-view-marble:url('marmol-producto-oscuro.webp');
+}
+:root[data-theme="light"] .storefront {
+  --product-view-marble:url('marmol-producto-claro.webp');
+}
 .storefront #productModal .detail-gallery-scroll[data-photo-background="none"] .detail-media-slide:has(>img.detail-main-image),
 .storefront .product-image-viewer-marble {
   position:relative;
@@ -104,7 +110,7 @@ body:not(.store-home-view):not(.wholesale-view) .storefront-page-offer,.store-or
   position:absolute;
   inset:0;
   z-index:-1;
-  background:var(--store-art) left top / calc(100% * var(--store-art-scale,12)) auto no-repeat;
+  background:var(--product-view-marble) center / cover no-repeat;
   opacity:.8;
   pointer-events:none;
 }
