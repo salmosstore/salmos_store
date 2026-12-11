@@ -1282,7 +1282,7 @@
     return (p?.images || []).find(item => detailMediaType(item) === 'image')?.url || '';
   }
 
-  function openProductImageViewer(src, alt='SALMOS') {
+  function openProductImageViewer(src, alt='SALMOS', showStoreBackground=false) {
     if (!src) return;
     let viewer=qs('#productImageViewer');
     if(!viewer){
@@ -1291,7 +1291,8 @@
       viewer.className='product-image-viewer';
       document.body.appendChild(viewer);
     }
-    viewer.innerHTML=`<button class="icon-btn product-image-viewer-close" data-close-image-viewer aria-label="Cerrar imagen">×</button><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`;
+    const photo=`<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`;
+    viewer.innerHTML=`<button class="icon-btn product-image-viewer-close" data-close-image-viewer aria-label="Cerrar imagen">×</button>${showStoreBackground?`<div class="product-image-viewer-marble">${photo}</div>`:photo}`;
     viewer.classList.add('open');
   }
 
@@ -1402,7 +1403,7 @@
       </div>
       </div>
           <div class="detail-actions product-modal-actions">
-            <button class="btn btn-ghost detail-share-inline" data-share-product type="button" title="Compartir este producto"><span class="detail-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.1M8.7 13.3l6.6 4.1"/></svg></span><span>Compartir</span></button>
+            <button class="btn btn-ghost detail-share-inline" data-share-product type="button" title="Compartir este producto" ${p.slug?'':'disabled'}><span class="detail-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.1M8.7 13.3l6.6 4.1"/></svg></span><span>Compartir</span></button>
             ${hasPrice?`<button class="btn btn-secondary" data-add-cart ${!availableVariants.some(v=>!state.selectedColor||v.color===state.selectedColor)?'disabled':''}><span class="detail-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1"/><circle cx="19" cy="20" r="1"/><path d="M3 4h2l2.4 10.4a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 7H6"/></svg></span><span>${p.digitalBook?.enabled?'Agregar impreso':'Agregar al carrito'}</span></button>
             <button class="btn btn-primary" data-buy-now ${!availableVariants.some(v=>!state.selectedColor||v.color===state.selectedColor)?'disabled':''}><span class="detail-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v9H4v-9"/><path d="M2 7h20v5H2zM12 7v14"/><path d="M12 7H8.5A2.5 2.5 0 1 1 11 4.5V7Zm0 0h3.5A2.5 2.5 0 1 0 13 4.5V7Z"/></svg></span><span>${p.digitalBook?.enabled?'Comprar impreso':'Comprar ahora'}</span></button>`:
               `<a class="btn btn-primary" href="${escapeHtml(window.SalmosHome.whatsapp('Hola SALMOS, quisiera consultar el precio de '+p.name+'.'))}" target="_blank" rel="noopener noreferrer">Consultar por WhatsApp</a>`}
@@ -2630,7 +2631,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const addrSuggestion=e.target.closest('[data-address-suggestion]');if(addrSuggestion){const item=(state.addressSuggestions||[])[Number(addrSuggestion.dataset.addressSuggestion)];const text=item?.text||addrSuggestion.dataset.addressText||'';const main=item?.mainText||addrSuggestion.dataset.addressMain||text;const input=qs('#streetAddressInput');const hasNumber=/\b\d{1,6}[A-Za-z]?\b/.test(main);if(input){input.value=hasNumber?text:main;input.focus();if(!hasNumber)input.setSelectionRange(input.value.length,input.value.length);}const list=qs('#addressSuggestions');if(list)list.classList.add('hidden');state.streetSessionToken=null;if(hasNumber){try{await confirmTypedAddress(text)}catch(err){toast(err.message,'error')}}else{toast('Calle encontrada. Ahora agregá la altura.','success')}return;}
       if(e.target.id==='confirmTypedAddressBtn'){try{e.target.disabled=true;e.target.textContent='Ubicando...';await confirmTypedAddress(qs('#streetAddressInput')?.value||'')}catch(err){toast(err.message,'error')}finally{e.target.disabled=false;e.target.textContent='Usar dirección'}return;}
       if(e.target.closest('[data-close-image-viewer]') || (e.target.id==='productImageViewer' && e.target.classList.contains('open'))){closeProductImageViewer();return;}
-      const detailImage=e.target.closest('.detail-main-image');if(detailImage){openProductImageViewer(detailImage.currentSrc||detailImage.src,detailImage.alt||state.selectedProduct?.name||'SALMOS');return;}
+      const detailImage=e.target.closest('.detail-main-image');if(detailImage){openProductImageViewer(detailImage.currentSrc||detailImage.src,detailImage.alt||state.selectedProduct?.name||'SALMOS',Boolean(detailImage.closest('.detail-gallery-scroll[data-photo-background="none"]')));return;}
       if(e.target.closest('[data-share-product]')){await shareSelectedProduct();return;}
       const cardMedia=e.target.closest('[data-card-media-step]');if(cardMedia){e.preventDefault();e.stopPropagation();cycleProductCardMedia(cardMedia);return;}
       const detailMedia=e.target.closest('[data-detail-media-step],[data-detail-media-index]');if(detailMedia){

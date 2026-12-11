@@ -27,16 +27,22 @@
     }
   }
 
+  function urlFor(product,apiBase){
+    const slug=String(product?.slug||'').trim();
+    if(!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(slug))throw new Error('El enlace del producto no está disponible.');
+    return new URL('/'+slug,apiBase||location.origin).href;
+  }
+
+  function isMobile(){
+    return navigator.userAgentData?.mobile ??
+      (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||'') ||
+        (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));
+  }
+
   async function share(product,{apiBase,copyOnly=false}={}){
-    const id=Number(product.id);
-    if(!Number.isSafeInteger(id)||id<=0)throw new Error('El enlace del producto no está disponible.');
-    const url=new URL('/api/share/producto/'+id,apiBase||location.origin).href;
-    const name=product.name||'Producto';
-    const title=name+' · SALMOS';
-    const verse=[product.verse_text,product.verse_reference].filter(Boolean).join(' · ');
-    const text=['Mirá '+name+' en SALMOS',verse].filter(Boolean).join('\n\n');
-    const data={title,text,url};
-    if(!copyOnly&&navigator.share){
+    const url=urlFor(product,apiBase);
+    const data={url};
+    if(!copyOnly&&isMobile()&&navigator.share){
       try{
         if(!navigator.canShare||navigator.canShare(data)){
           await navigator.share(data);
