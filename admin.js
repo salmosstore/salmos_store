@@ -9866,11 +9866,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const heading=fit('title',values.title,57,2,780,100),detail=fit('details',values.details,27,2,780,66),amount=fit('price',values.price,29,1,780);
     const citation=fit('reference',values.reference,27,2,944,58),quotation=fit('verse',values.verse,32,Infinity,944,205);
     const h=block=>block.lines.length*block.lineHeight;
-    const headTop=145,headHeight=Math.max(125,h(heading)+h(detail)+h(amount)+18);
+    const headTop=logo.length===2?248:145,headHeight=Math.max(125,h(heading)+h(detail)+h(amount)+18);
     const footerBottom=1710,footerHeight=h(quotation)+h(citation)+(quotation.lines.length&&citation.lines.length?8:0)+32;
     const hasFooter=quotation.lines.length||citation.lines.length;
     const footerTop=hasFooter?footerBottom-footerHeight:footerBottom;
-    const photoTop=headTop+headHeight+18,photoBottom=footerTop-12,photoHeight=photoBottom-photoTop;
+    const photoTop=headTop+headHeight+18,photoBottom=hasFooter?footerTop+8:footerTop-12,photoHeight=photoBottom-photoTop;
     if(photoHeight<300)throw Error('No hay espacio suficiente para las fotos.');
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,1080,1920);}
@@ -9886,18 +9886,21 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       for(const line of block.lines){ctx.fillText(line,x,y);y+=block.lineHeight;}
       return y;
     }
-    function contained(image,x,y,w,h,trim=false){
+    function contained(image,x,y,w,h,trim=false,alignBottom=false){
       const b=storyAlphaBounds(image,trim),scale=Math.min(w/b.w,h/b.h),dw=b.w*scale,dh=b.h*scale;
-      ctx.drawImage(image,b.x,b.y,b.w,b.h,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
+      const dy=y+(alignBottom?h-dh:(h-dh)/2);
+      ctx.drawImage(image,b.x,b.y,b.w,b.h,x+(w-dw)/2,dy,dw,dh);
+      return dy+dh;
+    }
+    if(logo.length===2){
+      // Original wordmark and slogan as a centered banner; the separate symbol stays in the left header column.
+      veil(108,126);
+      contained(logo[1],292,116,496,108,true);
     }
     veil(headTop-28,headHeight+56);
     if(logo.length===2){
-      // Reassemble the original gold lockup with its natural proportions.
-      // Trim the PNGs' transparent padding so the lettering stays readable.
-      const logoWidth=176,logoX=left+(182-logoWidth)/2,markHeight=126,wordHeight=46;
-      const logoY=headTop+(headHeight-markHeight-wordHeight)/2;
-      contained(logo[0],logoX,logoY,logoWidth,markHeight,true);
-      contained(logo[1],logoX,logoY+markHeight,logoWidth,wordHeight,true);
+      const markSize=Math.min(132,headHeight-16);
+      contained(logo[0],(222-markSize)/2,headTop+(headHeight-markSize)/2,markSize,markSize,true);
       ctx.fillStyle='#bb8a34';ctx.fillRect(222,headTop+10,2,Math.max(90,headHeight-20));
     }
     let y=headTop+(headHeight-(h(heading)+h(detail)+h(amount)+((detail.lines.length?7:0)+(amount.lines.length?5:0))))/2;
@@ -9905,17 +9908,21 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     y=write('title',heading,titleX,y,'#2b1e14');
     if(detail.lines.length)y=write('details',detail,titleX,y+7,'#39291e');
     if(amount.lines.length)write('price',amount,titleX,y+5,'#633900');
+    let actualPhotoBottom=photoTop;
     if(images.length===2&&transparentPhotos){
-      // Tight alpha bounds let both models fill the story; keep the front visible in the foreground.
-      contained(images[1],518,photoTop+16,562,photoHeight-16,true);
-      contained(images[0],0,photoTop,562,photoHeight,true);
+      // Keep both lower edges next to the verse and softly blend the cutout ends into the footer.
+      actualPhotoBottom=Math.max(
+        contained(images[1],518,photoTop+16,562,photoHeight-16,true,hasFooter),
+        contained(images[0],0,photoTop,562,photoHeight,true,hasFooter)
+      );
     }else{
       const cols=images.length===1?1:2,rows=Math.ceil(images.length/cols),gap=12,cw=(1040-(cols-1)*gap)/cols,rh=(photoHeight-(rows-1)*gap)/rows;
-      for(let i=0;i<images.length;i++){const row=Math.floor(i/cols),n=Math.min(cols,images.length-row*cols),x=20+(cols-n)*(cw+gap)/2+(i%cols)*(cw+gap);contained(images[i],x,photoTop+row*(rh+gap),cw,rh,transparentPhotos);}
+      for(let i=0;i<images.length;i++){const row=Math.floor(i/cols),n=Math.min(cols,images.length-row*cols),x=20+(cols-n)*(cw+gap)/2+(i%cols)*(cw+gap);actualPhotoBottom=Math.max(actualPhotoBottom,contained(images[i],x,photoTop+row*(rh+gap),cw,rh,transparentPhotos));}
     }
     if(hasFooter){
-      veil(footerTop-20,footerHeight+40);
-      let at=footerTop+16;
+      const verseTop=Math.min(footerTop,actualPhotoBottom-8);
+      veil(verseTop-20,footerHeight+40);
+      let at=verseTop+16;
       if(quotation.lines.length)at=write('verse',quotation,540,at,'#2b1e14')+8;
       if(citation.lines.length)write('reference',citation,540,at,'#8b5b18');
     }
