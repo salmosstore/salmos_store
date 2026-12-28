@@ -9892,8 +9892,12 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     }
     veil(headTop-28,headHeight+56);
     if(logo.length===2){
-      contained(logo[0],left+26,headTop+4,112,91);
-      contained(logo[1],left+1,headTop+94,164,35);
+      // Reassemble the original gold lockup with its natural proportions.
+      // Trim the PNGs' transparent padding so the lettering stays readable.
+      const logoWidth=176,logoX=left+(182-logoWidth)/2,markHeight=126,wordHeight=46;
+      const logoY=headTop+(headHeight-markHeight-wordHeight)/2;
+      contained(logo[0],logoX,logoY,logoWidth,markHeight,true);
+      contained(logo[1],logoX,logoY+markHeight,logoWidth,wordHeight,true);
       ctx.fillStyle='#bb8a34';ctx.fillRect(222,headTop+10,2,Math.max(90,headHeight-20));
     }
     let y=headTop+(headHeight-(h(heading)+h(detail)+h(amount)+((detail.lines.length?7:0)+(amount.lines.length?5:0))))/2;
