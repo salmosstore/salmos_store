@@ -9375,7 +9375,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       #productPhotoDownloadDialog .download-scope-check input:checked:after{content:'✓';font-size:11px;font-weight:bold;line-height:1}
       #productPhotoDownloadDialog .download-scope-check input:indeterminate:after{content:'–';font-size:12px;line-height:1}
       #productPhotoDownloadDialog .download-audience-options{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;min-height:36px}
-      #productPhotoDownloadDialog [data-download-price-field][hidden],#productPhotoDownloadDialog .product-view-picker-card input[hidden],#productPhotoDownloadDialog .download-scope-check[hidden],#productPhotoDownloadDialog [data-download-scope-clear][hidden],#productPhotoDownloadDialog [data-multiple-picker][hidden]{display:none!important}
+      #productPhotoDownloadDialog [data-download-card-bg-field][hidden],#productPhotoDownloadDialog [data-download-final-preview][hidden],#productPhotoDownloadDialog [data-download-preview-image][hidden],#productPhotoDownloadDialog [data-download-price-field][hidden],#productPhotoDownloadDialog .product-view-picker-card input[hidden],#productPhotoDownloadDialog .download-scope-check[hidden],#productPhotoDownloadDialog [data-download-scope-clear][hidden],#productPhotoDownloadDialog [data-multiple-picker][hidden]{display:none!important}
       @media(max-width:420px){#productPhotoDownloadDialog .download-scope-row{gap:7px}#productPhotoDownloadDialog .download-audience-options{gap:4px 7px}}
       </style><div class="download-scope-row"><div class="download-scope-column"><span>Categorías</span><details class="download-category-details"><summary class="select"><span data-download-scope-label>TODOS</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary><div class="download-category-panel"><div class="download-category-search"><input class="input" type="search" data-download-category-search placeholder="Buscar categoría…" aria-label="Buscar categoría"><button type="button" class="icon-btn" data-download-scope-clear title="Desmarcar todas las categorías" aria-label="Desmarcar todas las categorías"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>${check('all','','TODOS')}<div class="download-category-list">${categories.map(value=>check('category',value,value)).join('')}</div></div></details></div><div class="download-scope-column"><span>Público</span><div class="download-audience-options">${audiences.map(value=>check('audience',value,value)).join('')}</div></div></div>`;
   }
@@ -9384,8 +9384,9 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   }
   function productPhotoDownloadFields(photos,bulk=false,maxViews=photos.length){
     const views=Array.from({length:Math.max(1,maxViews)},(_,index)=>`<option value="${index}">Foto ${index+1}${bulk?' de cada producto':photos[index]?.alt_text?' · '+escapeHtml(photos[index].alt_text):''}</option>`).join('');
-    return `<label class="field">Productos<select class="select" data-multiple-product></select></label><label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label><label class="field">Formato<select class="select" data-download-photo-format><option value="catalog">Catálogo / ficha (actual)</option><option value="story">Historia · Instagram y Facebook (1080 × 1920)</option></select></label><label class="field" data-download-filter-field>Tipo de fotos<select class="select" data-download-photo-filter><option value="all">Todas las fotos</option><option value="models">Solo fotos con modelos</option><option value="hangers">Solo fotos en percha / de producto</option></select></label><label class="field" data-download-background-field>Fondo<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label>
-      <details data-download-bg-gallery><summary style="cursor:pointer">Galería de fondos</summary><div data-download-bg-grid style="display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;max-height:210px;overflow:auto;padding:5px 0"></div></details>
+    return `<label class="field">Productos<select class="select" data-multiple-product></select></label><label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label><label class="field">Formato<select class="select" data-download-photo-format><option value="catalog">Catálogo / ficha (actual)</option><option value="story">Historia · Instagram y Facebook (1080 × 1920)</option></select></label><label class="field" data-download-filter-field>Tipo de fotos<select class="select" data-download-photo-filter><option value="all">Todas las fotos</option><option value="models">Solo fotos con modelos</option><option value="hangers">Solo fotos en percha / de producto</option></select></label><label class="field" data-download-background-field>Fondo del producto<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label>
+      <details data-download-bg-gallery><summary style="cursor:pointer">Galería de fondos del producto</summary><div data-download-bg-grid style="display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;max-height:210px;overflow:auto;padding:5px 0"></div></details>
+      <div data-download-card-bg-field hidden><label class="field">Fondo de la vista múltiple / historia<select class="select" data-download-card-bg><option value="same">Igual al fondo del producto</option>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-card-color-field>Color de la composición<input type="color" value="#ffffff" data-download-card-color></label><details><summary style="cursor:pointer">Galería de fondos de la composición</summary><div data-download-card-bg-grid style="display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;max-height:210px;overflow:auto;padding:5px 0"></div></details></div>
       <label class="download-scope-check" data-download-price-field><input type="checkbox" data-download-price checked><span>Incluir precio</span></label>
       <fieldset class="product-view-picker" data-multiple-picker hidden>
         <legend data-download-preview-legend>Fotos para la vista múltiple</legend>
@@ -9395,7 +9396,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         </div>
         <div class="product-view-picker-grid" data-multiple-photos></div>
       </fieldset>
-      <label class="field">Calidad<select class="select" data-download-photo-quality><option value="max">Máxima calidad</option><option value="small">Menos de 5 MB por imagen · catálogo de WhatsApp</option></select></label><div data-download-progress hidden style="display:none"><progress max="1" value="0" style="width:100%"></progress></div><p class="product-photo-download-errors" data-download-status role="status" aria-live="polite"></p><div class="admin-actions"><button type="button" class="btn btn-primary" data-download-photo-start>Descargar${bulk?' ZIP':''}</button><button type="button" class="btn btn-ghost" data-download-photo-share><i class="fa-solid fa-share-nodes"></i> Compartir</button><button type="button" class="btn btn-ghost" data-download-photo-retry hidden>Reintentar pendientes</button><button type="button" class="btn btn-ghost" data-download-photo-cancel hidden>Cancelar</button></div>`;
+      <div data-download-final-preview hidden><button type="button" class="btn btn-ghost" data-download-preview-button>Vista previa de la composición</button><p data-download-preview-status role="status"></p><img data-download-preview-image alt="Vista previa de la composición" hidden style="display:block;max-width:100%;max-height:560px;width:auto;margin:0 auto;object-fit:contain"></div><label class="field">Calidad<select class="select" data-download-photo-quality><option value="max">Máxima calidad</option><option value="small">Menos de 5 MB por imagen · catálogo de WhatsApp</option></select></label><div data-download-progress hidden style="display:none"><progress max="1" value="0" style="width:100%"></progress></div><p class="product-photo-download-errors" data-download-status role="status" aria-live="polite"></p><div class="admin-actions"><button type="button" class="btn btn-primary" data-download-photo-start>Descargar${bulk?' ZIP':''}</button><button type="button" class="btn btn-ghost" data-download-photo-share><i class="fa-solid fa-share-nodes"></i> Compartir</button><button type="button" class="btn btn-ghost" data-download-photo-retry hidden>Reintentar pendientes</button><button type="button" class="btn btn-ghost" data-download-photo-cancel hidden>Cancelar</button></div>`;
   }
   function productPhotoBackgroundOptions(){return `<option value="original">Original</option><option value="transparent">Transparente</option><option value="white">Blanco</option><option value="black">Negro</option><option value="color">Elegir color</option>${state.mockupAssets.filter(asset=>asset.asset_type==='background'&&!Number(asset.duplicate_of)).map(asset=>`<option value="asset:${asset.id}">${escapeHtml(asset.name||'Fondo cargado')}</option>`).join('')}`;}
   function assertPhotoDownloadActive(run){if(run.cancelled){const error=new Error('Descarga cancelada.');error.name='AbortError';throw error;}}
@@ -9410,7 +9411,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const selected=window.SalmosProductGalleryCard.selectedPhotos(photos,options.views?.get(Number(product.id)));
       if(!selected.length)throw new Error('Elegí al menos una vista de este producto.');
       onProgress('Preparando vista múltiple…');
-      const card=await renderProductGalleryCard({product,photos:selected,photoBackground:options.background,photoColor:options.color,includePrice:options.includePrice,onProgress});
+      const card=await renderProductGalleryCard({product,photos:selected,photoBackground:options.background,photoColor:options.color,cardBackground:options.cardBackground,cardColor:options.cardColor,includePrice:options.includePrice,onProgress});
       onProgress('Ajustando calidad de la imagen…');
       const blob=await prepareDownloadQuality(card.blob,options.quality);
       assertPhotoDownloadActive(run);
@@ -9439,7 +9440,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     for(let i=0;i<groups.length;i++){
       assertPhotoDownloadActive(run);
       onProgress('Preparando historia '+(i+1)+' de '+groups.length+'…');
-      const card=await renderProductGalleryCard({product,photos:groups[i],photoBackground:options.background,photoColor:options.color,includePrice:options.includePrice,format:'story',quality:options.quality,onProgress:message=>onProgress('Historia '+(i+1)+' de '+groups.length+' · '+message)});
+      const card=await renderProductGalleryCard({product,photos:groups[i],photoBackground:options.background,photoColor:options.color,cardBackground:options.cardBackground,cardColor:options.cardColor,includePrice:options.includePrice,format:'story',quality:options.quality,onProgress:message=>onProgress('Historia '+(i+1)+' de '+groups.length+' · '+message)});
       assertPhotoDownloadActive(run);
       const leaf=batch.stem+'-historia'+(groups.length>1?'-'+String(i+1).padStart(2,'0'):'')+'.'+downloadImageExtension(card.blob);
       files.push({name:batch.folder+'/'+leaf,blob:card.blob});
@@ -9459,16 +9460,19 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     let pickerRequest=0,pickerReady=false,previewUrls=[],previewSample=false;
     const releasePreview=()=>{for(const url of previewUrls)URL.revokeObjectURL(url);previewUrls=[];};
     const format=qs('[data-download-photo-format]',dialog),includePrice=qs('[data-download-price]',dialog),bgGrid=qs('[data-download-bg-grid]',dialog),progressHost=qs('[data-download-progress]',dialog),progress=qs('progress',progressHost);
+    const cardBackground=qs('[data-download-card-bg]',dialog),cardColor=qs('[data-download-card-color]',dialog),cardGrid=qs('[data-download-card-bg-grid]',dialog),finalPreview=qs('[data-download-final-preview]',dialog),previewButton=qs('[data-download-preview-button]',dialog),previewStatus=qs('[data-download-preview-status]',dialog),previewImage=qs('[data-download-preview-image]',dialog);
+    let compositionRequest=0,compositionUrl='';
+    const resetComposition=()=>{++compositionRequest;if(compositionUrl)URL.revokeObjectURL(compositionUrl);compositionUrl='';previewImage.hidden=true;previewImage.removeAttribute('src');previewStatus.textContent='';previewButton.disabled=false;};
     const {photoKey}=window.SalmosProductGalleryCard;
     const filterSelect=qs('[data-download-photo-filter]',dialog),filterField=qs('[data-download-filter-field]',dialog);
     const activeFilter=()=>['all','multiple'].includes(choice.value)?filterSelect.value:'all';
-    function paintBackgroundGallery(){
+    function paintBackgroundGallery(grid=bgGrid,select=background){
       const assets=state.mockupAssets.filter(asset=>asset.asset_type==='background'&&!Number(asset.duplicate_of));
-      bgGrid.innerHTML=assets.length?assets.map(asset=>{
-        const key='asset:'+asset.id,selected=background.value===key;
+      grid.innerHTML=assets.length?assets.map(asset=>{
+        const key='asset:'+asset.id,selected=select.value===key;
         return `<button type="button" class="btn btn-ghost" data-download-bg-key="${escapeHtml(key)}" aria-pressed="${selected}" style="display:grid;gap:3px;padding:3px;min-width:0;border:2px solid ${selected?'currentColor':'transparent'}"><img crossorigin="use-credentials" loading="lazy" src="${escapeHtml(mockupAssetUrl(asset))}" alt="" style="width:100%;aspect-ratio:1.2;object-fit:cover;border-radius:5px"><small style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%">${escapeHtml(asset.name||'Fondo')}</small></button>`;
       }).join(''):'<small>No hay fondos cargados.</small>';
-      qsa('[data-download-bg-key]',bgGrid).forEach(button=>button.onclick=()=>{if(run)return;background.value=button.dataset.downloadBgKey;background.onchange();});
+      qsa('[data-download-bg-key]',grid).forEach(button=>button.onclick=()=>{if(run)return;select.value=button.dataset.downloadBgKey;select.onchange();});
     }
     let scopedProducts=products;
     if(product)loadedProducts.set(Number(product.id),product);
@@ -9478,7 +9482,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const chosenProductId=()=>Number(productSelect.value);
     const allSelected=()=>productSelect.value==='0';
     const selectedTargets=()=>downloadTargetsForSelection(scopedProducts,productSelect.value);
-    const clearPrepared=()=>{pending=[];preparedShare=null;share.textContent='Compartir';retry.hidden=true;};
+    const clearPrepared=()=>{pending=[];preparedShare=null;share.textContent='Compartir';retry.hidden=true;resetComposition();};
     function syncDownloadButtons(){
       const missing=choice.value==='multiple'&&!allSelected()&&(!pickerReady||pickedViews.get(chosenProductId())?.size===0);
       start.disabled=share.disabled=Boolean(run||missing||!selectedTargets().length);
@@ -9561,7 +9565,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       qs('[data-download-color-field]',dialog).classList.toggle('hidden',background.value!=='color');
       picker.hidden=allSelected();
       qs('[data-download-preview-legend]',dialog).textContent=multiple?'Fotos para la vista múltiple':'Vista previa de las fotos';
-      qs('[data-download-price-field]',dialog).hidden=!multiple&&format.value!=='story';
+      const composite=multiple||format.value==='story';
+      qs('[data-download-card-bg-field]',dialog).hidden=!composite;
+      qs('[data-download-card-color-field]',dialog).classList.toggle('hidden',cardBackground.value!=='color');
+      finalPreview.hidden=!composite;
+      qs('[data-download-price-field]',dialog).hidden=!composite;
       start.textContent=allSelected()||choice.value==='all'?'Descargar ZIP':'Descargar';
       if(filterField)filterField.hidden=!['all','multiple'].includes(choice.value);
       clearPrepared();
@@ -9595,21 +9603,42 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(filterSelect)filterSelect.onchange=()=>{pickedViews.clear();sync();};
     background.onchange=()=>{paintBackgroundGallery();sync();};
     color.onchange=()=>sync();
-    format.onchange=sync;
+    format.onchange=()=>{if(format.value==='story'&&background.value==='original'&&cardBackground.value==='same'){background.value='transparent';cardBackground.value='original';paintBackgroundGallery();paintBackgroundGallery(cardGrid,cardBackground);}sync();};
+    cardBackground.onchange=()=>{paintBackgroundGallery(cardGrid,cardBackground);qs('[data-download-card-color-field]',dialog).classList.toggle('hidden',cardBackground.value!=='color');clearPrepared();};
+    cardColor.onchange=clearPrepared;
     quality.onchange=includePrice.onchange=clearPrepared;
+    previewButton.onclick=async()=>{
+      if(run)return;resetComposition();const request=compositionRequest;previewButton.disabled=true;previewStatus.textContent='Preparando vista previa…';
+      const current=()=>request===compositionRequest&&dialog.open&&sequence===state.productDownloadSequence;
+      try{
+        const targets=selectedTargets();let item,rows=[];
+        if(activeFilter()!=='all')await loadMockupAssets();
+        for(const target of targets){
+          if(!current())return;
+          item=loadedProducts.get(Number(target.id))||(await api('/api/admin/products/'+Number(target.id))).item;if(!item)continue;loadedProducts.set(Number(item.id),item);
+          const photos=filterProductDownloadPhotos(item,productDownloadPhotos(item),activeFilter());
+          rows=choice.value==='multiple'?window.SalmosProductGalleryCard.selectedPhotos(photos,allSelected()?undefined:pickedViews.get(Number(item.id))):choice.value==='all'?photos.slice(0,1):photos.slice(Number(choice.value),Number(choice.value)+1);
+          if(rows.length)break;
+        }
+        if(!rows.length)throw Error('No hay fotos para la vista previa.');
+        if(!current())return;
+        const card=await renderProductGalleryCard({product:item,photos:format.value==='story'?rows.slice(0,4):rows,photoBackground:background.value,photoColor:color.value,cardBackground:cardBackground.value,cardColor:cardColor.value,includePrice:includePrice.checked,format:format.value,onProgress:message=>{if(current())previewStatus.textContent=message;}});
+        if(!current())return;compositionUrl=URL.createObjectURL(card.blob);previewImage.src=compositionUrl;previewImage.hidden=false;previewStatus.textContent=allSelected()?'Ejemplo de '+item.name:'Vista previa de '+item.name;
+      }catch(error){if(current())previewStatus.textContent=error.message;}finally{if(current())previewButton.disabled=false;}
+    };
     const download=async(retryPending=false,forShare=false)=>{
       if(run||start.disabled)return;
       run={cancelled:false};
       const currentRun=run,bulk=allSelected(),targets=retryPending?[...pending]:selectedTargets();
-      const options={choice:choice.value,background:background.value,color:color.value,quality:quality.value,views:bulk?new Map():new Map(pickedViews),filter:activeFilter(),includePrice:includePrice.checked,format:format.value};
+      const options={choice:choice.value,background:background.value,color:color.value,quality:quality.value,views:bulk?new Map():new Map(pickedViews),filter:activeFilter(),includePrice:includePrice.checked,format:format.value,cardBackground:cardBackground.value,cardColor:cardColor.value};
       const files=[],failures=[],skipped=[],unclassified=[];let completed=0,filename='';
       picker.disabled=true;
       status.textContent='Iniciando descarga…';start.textContent='Preparando…';progressHost.hidden=false;progressHost.style.display='block';progress.max=Math.max(1,targets.length);progress.value=0;
-      for(const control of [choice,format,background,color,quality,includePrice,filterSelect,start,retry,share,...qsa('[data-download-bg-key]',bgGrid),...qsa('[data-download-scope], [data-download-scope-clear], [data-download-category-all], [data-download-category-search], [data-multiple-product]',dialog)].filter(Boolean))control.disabled=true;
+      for(const control of [choice,format,background,color,cardBackground,cardColor,previewButton,quality,includePrice,filterSelect,start,retry,share,...qsa('[data-download-bg-key]',bgGrid),...qsa('[data-download-bg-key]',cardGrid),...qsa('[data-download-scope], [data-download-scope-clear], [data-download-category-all], [data-download-category-search], [data-multiple-product]',dialog)].filter(Boolean))control.disabled=true;
       cancel.hidden=false;retry.hidden=true;
       try{
         await new Promise(resolve=>setTimeout(resolve,0));
-        if(options.filter!=='all'||options.background.startsWith('asset:')){status.textContent='Cargando fotos y fondos de montaje…';await loadMockupAssets();}
+        if(options.filter!=='all'||options.background.startsWith('asset:')||options.cardBackground?.startsWith('asset:')){status.textContent='Cargando fotos y fondos de montaje…';await loadMockupAssets();}
         for(let index=0;index<targets.length;index++){
           progress.value=index;
           assertPhotoDownloadActive(currentRun);const target=targets[index],prefix=bulk?`${index+1} de ${targets.length} · ${target.name}: `:'';
@@ -9623,15 +9652,15 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         status.textContent=(files.length?forShare?'Imágenes listas. Tocá Compartir para elegir la aplicación.':bulk?`Descarga preparada: ${completed} productos · ${files.length} imágenes.`:'Descarga preparada.':'No se pudo preparar ninguna imagen.')+(failures.length?'\nPendientes:\n'+failures.map(item=>`${item.name}: ${item.error}`).join('\n'):'')+(skipped.length?'\nProductos omitidos:\n'+skipped.join('\n'):'')+(unclassified.length?'\nFotos sin clasificación omitidas:\n'+unclassified.join('\n'):'');retry.hidden=!pending.length;
       }catch(error){status.textContent=error.name==='AbortError'?'Descarga cancelada.':error.message;}
       finally{
-        for(const control of [choice,format,background,color,quality,includePrice,filterSelect,retry,...qsa('[data-download-bg-key]',bgGrid),...qsa('[data-download-scope], [data-download-scope-clear], [data-download-category-all], [data-download-category-search], [data-multiple-product]',dialog)].filter(Boolean))control.disabled=false;
+        for(const control of [choice,format,background,color,cardBackground,cardColor,previewButton,quality,includePrice,filterSelect,retry,...qsa('[data-download-bg-key]',bgGrid),...qsa('[data-download-bg-key]',cardGrid),...qsa('[data-download-scope], [data-download-scope-clear], [data-download-category-all], [data-download-category-search], [data-multiple-product]',dialog)].filter(Boolean))control.disabled=false;
         picker.disabled=false;
         cancel.hidden=true;run=null;progressHost.hidden=true;progressHost.style.display='none';start.textContent=allSelected()||choice.value==='all'?'Descargar ZIP':'Descargar';syncDownloadButtons();
       }
     };
-    share.onclick=async()=>{try{if(preparedShare)await sharePreparedImages(preparedShare,allSelected()?'SALMOS · Productos':productSelect.selectedOptions[0]?.textContent||'SALMOS');else await download(false,true);}catch(error){if(error.name!=='AbortError')status.textContent=error.message;}};start.onclick=()=>download();retry.onclick=()=>download(true);cancel.onclick=()=>{if(run){run.cancelled=true;status.textContent='Cancelando…';}};dialog.addEventListener('close',()=>{if(run)run.cancelled=true;++pickerRequest;releasePreview();},{once:true});
+    share.onclick=async()=>{try{if(preparedShare)await sharePreparedImages(preparedShare,allSelected()?'SALMOS · Productos':productSelect.selectedOptions[0]?.textContent||'SALMOS');else await download(false,true);}catch(error){if(error.name!=='AbortError')status.textContent=error.message;}};start.onclick=()=>download();retry.onclick=()=>download(true);cancel.onclick=()=>{if(run){run.cancelled=true;status.textContent='Cancelando…';}};dialog.addEventListener('close',()=>{if(run)run.cancelled=true;++pickerRequest;releasePreview();resetComposition();},{once:true});
     dialog.showModal();syncProductScope();
-    bgGrid.textContent='Cargando fondos…';
-    loadMockupAssets().then(()=>{if(sequence!==state.productDownloadSequence||run)return;const value=background.value;background.innerHTML=productPhotoBackgroundOptions();background.value=value;paintBackgroundGallery();}).catch(error=>{if(sequence===state.productDownloadSequence)bgGrid.textContent=error.message;});
+    bgGrid.textContent=cardGrid.textContent='Cargando fondos…';
+    loadMockupAssets().then(()=>{if(sequence!==state.productDownloadSequence||run)return;const value=background.value;background.innerHTML=productPhotoBackgroundOptions();background.value=value;const cv=cardBackground.value;cardBackground.innerHTML='<option value="same">Igual al fondo del producto</option>'+productPhotoBackgroundOptions();cardBackground.value=cv;paintBackgroundGallery();paintBackgroundGallery(cardGrid,cardBackground);}).catch(error=>{if(sequence===state.productDownloadSequence)bgGrid.textContent=cardGrid.textContent=error.message;});
   }
   async function openProductPhotoDownload(id){
     toast('Abriendo opciones de descarga…','',2500);
@@ -9791,82 +9820,101 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     return canvas;
   }
   // 9:16 export: retain the full original photos and reserve space for story UI and link sticker.
-  async function drawStoryProductGalleryCard(canvas,{images,title,details,price,verse,reference,styles={},background,transparent=false}){
+  function storyProductType(product){
+    const key=normalizeCategoryKey([product.category_name,product.category_slug,product.product_type].filter(Boolean).join(' '));
+    const types=[[/remera|camiseta|shirt/,'Remera'],[/chomba|polo/,'Chomba'],[/buzo|hoodie/,'Buzo'],[/gorra|cap/,'Gorra'],[/taza|mug/,'Taza'],[/termo/,'Termo'],[/agenda/,'Agenda'],[/album/,'Álbum de figuritas'],[/cuaderno/,'Cuaderno'],[/libro|actividad/,'Libro']];
+    return types.find(([regex])=>regex.test(key))?.[1]||String(product.category_name||'').trim();
+  }
+  let storyLogoPromise;
+  function loadStoryLogo(){
+    if(!storyLogoPromise)storyLogoPromise=Promise.all(['brand-mark-dark-v30.png','brand-wordmark-dark-v30.png'].map(src=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error('No se pudo cargar el logo original de SALMOS.'));image.src=src;}))).catch(error=>{storyLogoPromise=null;throw error;});
+    return storyLogoPromise;
+  }
+  // Crop only transparent margins, never the actual garment or model.
+  function storyAlphaBounds(image,trim){
+    const w=image.naturalWidth||image.width,h=image.naturalHeight||image.height,full={x:0,y:0,w,h};
+    if(!trim)return full;
+    const scan=document.createElement('canvas'),ratio=Math.min(1,192/Math.max(w,h));
+    scan.width=Math.max(1,Math.round(w*ratio));scan.height=Math.max(1,Math.round(h*ratio));
+    try{
+      const ctx=scan.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,scan.width,scan.height);
+      const data=ctx.getImageData(0,0,scan.width,scan.height).data;
+      let minX=scan.width,minY=scan.height,maxX=-1,maxY=-1;
+      for(let y=0;y<scan.height;y++)for(let x=0;x<scan.width;x++)if(data[(y*scan.width+x)*4+3]>4){minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+      if(maxX<0)return full;
+      const x=Math.max(0,Math.floor((minX-2)*w/scan.width)),y=Math.max(0,Math.floor((minY-2)*h/scan.height)),right=Math.min(w,Math.ceil((maxX+3)*w/scan.width)),bottom=Math.min(h,Math.ceil((maxY+3)*h/scan.height));
+      return {x,y,w:right-x,h:bottom-y};
+    }finally{scan.width=scan.height=0;}
+  }
+  async function drawStoryProductGalleryCard(canvas,{images,title,details,price,verse,reference,styles={},background,transparent=false,transparentPhotos=false,logo=[]}){
     if(!images.length||images.length>4)throw Error('La historia admite entre una y cuatro fotos por página.');
     canvas.width=1080;canvas.height=1920;
-    const ctx=canvas.getContext('2d'),width=1080,left=32,inner=1016,inset=18,contentWidth=inner-2*inset;
+    const ctx=canvas.getContext('2d'),width=1080,left=40,inner=1000;
     const families={title:styles.title?.fontFamily||'Georgia',details:styles.details?.fontFamily||'system-ui',price:styles.price?.fontFamily||'system-ui',verse:styles.verse?.fontFamily||'Georgia',reference:styles.reference?.fontFamily||'Georgia'};
-    const font=(key,size)=>(key==='verse'?'italic ':'normal ')+(key==='title'||key==='price'?'700':key==='verse'||key==='reference'?'600':'500')+' '+size+'px '+families[key];
+    const font=(key,size)=>(key==='verse'||key==='title'?'italic ':'normal ')+(key==='title'||key==='price'?'700':key==='verse'||key==='reference'?'600':'500')+' '+size+'px '+families[key];
     const values={title:compactGalleryText(title),details:compactGalleryText(details),price:compactGalleryText(price),verse:compactGalleryText(verse),reference:compactGalleryText(reference)};
     if(document.fonts?.load)await Promise.allSettled(Object.keys(values).map(key=>document.fonts.load(font(key,36),values[key]||'SALMOS')));
-    const fit=(key,value,maxSize,maxLines,lineWidth=contentWidth,maxHeight=Infinity)=>{
+    const fit=(key,value,maxSize,maxLines,lineWidth,maxHeight=Infinity)=>{
       if(!value)return {size:maxSize,lines:[],lineHeight:0};
       for(let size=maxSize;size>=1;size--){
         ctx.font=font(key,size);
         const parts=(key==='verse'?galleryVerseParagraphs(value):[value]).map(part=>balancedGalleryLines(ctx,part,lineWidth));
-        if(parts.every(Boolean)&&parts.flat().length<=maxLines&&parts.flat().length*Math.ceil(size*1.22)<=maxHeight)return {size,lines:parts.flat(),lineHeight:Math.ceil(size*1.22)};
+        if(parts.every(Boolean)&&parts.flat().length<=maxLines&&parts.flat().length*Math.ceil(size*1.2)<=maxHeight)return {size,lines:parts.flat(),lineHeight:Math.ceil(size*1.2)};
       }
       throw Error('El texto es demasiado largo para la historia.');
     };
-    // Two views: use the vertical space for large, uncut photos and the side space for compact text.
-    if(images.length===2){
-      const top=150,bottom=1660,gap=14,rowHeight=(bottom-top-gap)/2,photoWidth=620,sideWidth=inner-photoWidth-gap,sideInset=14,textWidth=sideWidth-2*sideInset;
-      const iw=image=>image.naturalWidth||image.width,ih=image=>image.naturalHeight||image.height;
-      const titleBlock=fit('title',values.title,39,3,textWidth),detailBlock=fit('details',values.details,27,5,textWidth),priceBlock=fit('price',values.price,32,1,textWidth);
-      const refBlock=fit('reference',values.reference,22,2,textWidth);
-      const verseBlock=fit('verse',values.verse,26,Infinity,textWidth,rowHeight-2*sideInset-9-refBlock.lines.length*refBlock.lineHeight);
-      const info=[['title',titleBlock,'#2b1e14'],['details',detailBlock,'#39291e'],['price',priceBlock,'#633900']].filter(([,b])=>b.lines.length);
-      const scripture=[['verse',verseBlock,'#2b1e14'],['reference',refBlock,'#69400e']].filter(([,b])=>b.lines.length);
-      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-      if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,1080,1920);}
-      await background?.(ctx,canvas);
-      function photo(image,x,y){
-        const scale=Math.min(photoWidth/iw(image),rowHeight/ih(image)),w=iw(image)*scale,h=ih(image)*scale;
-        ctx.drawImage(image,x+(photoWidth-w)/2,y+(rowHeight-h)/2,w,h);
-      }
-      function sidePanel(blocks,x,y){
-        if(!blocks.length)return;
-        const spacing=9,h=2*sideInset+blocks.reduce((sum,[,block])=>sum+block.lines.length*block.lineHeight,0)+spacing*(blocks.length-1);
-        if(h>rowHeight)throw Error('El texto es demasiado largo para la historia.');
-        let at=y+(rowHeight-h)/2;
-        ctx.fillStyle='#fff6e4';ctx.beginPath();ctx.roundRect(x,at,sideWidth,h,18);ctx.fill();at+=sideInset;
-        ctx.textAlign='center';ctx.textBaseline='top';
-        for(const [key,block,ink] of blocks){ctx.font=font(key,block.size);ctx.fillStyle=ink;for(const line of block.lines){ctx.fillText(line,x+sideWidth/2,at);at+=block.lineHeight;}at+=spacing;}
-      }
-      photo(images[0],left,top);sidePanel(info,left+photoWidth+gap,top);
-      const secondY=top+rowHeight+gap;
-      photo(images[1],left+sideWidth+gap,secondY);sidePanel(scripture,left,secondY);
-      return canvas;
-    }
-    const heading=fit('title',values.title,42,2),detail=fit('details',values.details,27,3),quotation=fit('verse',values.verse,27,Infinity,contentWidth,200),citation=fit('reference',values.reference,22,2),amount=fit('price',values.price,30,1);
-    const blocks=[['details',detail,'#39291e'],['price',amount,'#633900'],['verse',quotation,'#2b1e14'],['reference',citation,'#69400e']].filter(([,block])=>block.lines.length);
-    const captionHeight=blocks.length?2*inset+blocks.reduce((total,[,block])=>total+block.lines.length*block.lineHeight,0)+7*(blocks.length-1):0;
-    const headingHeight=2*inset+heading.lines.length*heading.lineHeight;
-    const gap=14,top=150,bottom=1660,photoTop=top+headingHeight+gap,available=bottom-photoTop-captionHeight-(captionHeight?gap:0);
-    if(available<200)throw Error('No hay suficiente espacio para las fotos de esta historia.');
-    const iw=image=>image.naturalWidth||image.width,ih=image=>image.naturalHeight||image.height;
-    const columns=images.length===1?1:2,rows=Math.ceil(images.length/columns),cellWidth=(inner-(columns-1)*gap)/columns,maxRowHeight=(available-(rows-1)*gap)/rows;
-    const rowList=[];
-    for(let i=0;i<images.length;i+=columns){
-      const photos=images.slice(i,i+columns);
-      const rowHeight=Math.min(maxRowHeight,Math.max(...photos.map(image=>cellWidth*ih(image)/iw(image))));
-      rowList.push({photos,height:rowHeight});
-    }
-    const photoHeight=rowList.reduce((total,row)=>total+row.height,0)+gap*(rows-1);
-    const contentHeight=headingHeight+gap+photoHeight+(captionHeight?gap+captionHeight:0);
-    let y=top+Math.min(24,Math.max(0,(bottom-top-contentHeight)/2));
+    const heading=fit('title',values.title,57,2,780,100),detail=fit('details',values.details,27,2,780,66),amount=fit('price',values.price,29,1,780);
+    const citation=fit('reference',values.reference,27,2,944,58),quotation=fit('verse',values.verse,32,Infinity,944,205);
+    const h=block=>block.lines.length*block.lineHeight;
+    const headTop=145,headHeight=Math.max(125,h(heading)+h(detail)+h(amount)+18);
+    const footerBottom=1710,footerHeight=h(quotation)+h(citation)+(quotation.lines.length&&citation.lines.length?8:0)+32;
+    const hasFooter=quotation.lines.length||citation.lines.length;
+    const footerTop=hasFooter?footerBottom-footerHeight:footerBottom;
+    const photoTop=headTop+headHeight+18,photoBottom=footerTop-12,photoHeight=photoBottom-photoTop;
+    if(photoHeight<300)throw Error('No hay espacio suficiente para las fotos.');
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,1080,1920);}
     await background?.(ctx,canvas);
-    function panel(y,h){ctx.fillStyle='#fff6e4';ctx.beginPath();ctx.roundRect(left,y,inner,h,22);ctx.fill();}
-    function write(key,block,y,color){ctx.textAlign='center';ctx.textBaseline='top';ctx.font=font(key,block.size);ctx.fillStyle=color;for(const line of block.lines){ctx.fillText(line,width/2,y);y+=block.lineHeight;}return y;}
-    panel(y,headingHeight);write('title',heading,y+inset,'#2b1e14');y+=headingHeight+gap;
-    for(const row of rowList){
-      const rowX=left+(columns-row.photos.length)*(cellWidth+gap)/2;
-      row.photos.forEach((image,index)=>{const scale=Math.min(cellWidth/iw(image),row.height/ih(image)),w=iw(image)*scale,h=ih(image)*scale;ctx.drawImage(image,rowX+index*(cellWidth+gap)+(cellWidth-w)/2,y+(row.height-h)/2,w,h);});
-      y+=row.height+gap;
+    // Subtle cream veil keeps typography readable over any selected texture.
+    function veil(y,height){
+      const gradient=ctx.createLinearGradient(0,y,0,y+height);
+      gradient.addColorStop(0,'rgba(255,246,228,0)');gradient.addColorStop(.14,'rgba(255,246,228,.97)');gradient.addColorStop(.86,'rgba(255,246,228,.97)');gradient.addColorStop(1,'rgba(255,246,228,0)');
+      ctx.fillStyle=gradient;ctx.fillRect(0,y,width,height);
     }
-    if(blocks.length){panel(y,captionHeight);y+=inset;for(const [key,block,color] of blocks)y=write(key,block,y,color)+7;}
+    function write(key,block,x,y,ink){
+      ctx.textAlign='center';ctx.textBaseline='top';ctx.font=font(key,block.size);ctx.fillStyle=ink;
+      for(const line of block.lines){ctx.fillText(line,x,y);y+=block.lineHeight;}
+      return y;
+    }
+    function contained(image,x,y,w,h,trim=false){
+      const b=storyAlphaBounds(image,trim),scale=Math.min(w/b.w,h/b.h),dw=b.w*scale,dh=b.h*scale;
+      ctx.drawImage(image,b.x,b.y,b.w,b.h,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
+    }
+    veil(headTop-28,headHeight+56);
+    if(logo.length===2){
+      contained(logo[0],left+26,headTop+4,112,91);
+      contained(logo[1],left+1,headTop+94,164,35);
+      ctx.fillStyle='#bb8a34';ctx.fillRect(222,headTop+10,2,Math.max(90,headHeight-20));
+    }
+    let y=headTop+(headHeight-(h(heading)+h(detail)+h(amount)+((detail.lines.length?7:0)+(amount.lines.length?5:0))))/2;
+    const titleX=logo.length===2?638:540;
+    y=write('title',heading,titleX,y,'#2b1e14');
+    if(detail.lines.length)y=write('details',detail,titleX,y+7,'#39291e');
+    if(amount.lines.length)write('price',amount,titleX,y+5,'#633900');
+    if(images.length===2&&transparentPhotos){
+      // Tight alpha bounds let both models fill the story; keep the front visible in the foreground.
+      contained(images[1],518,photoTop+16,562,photoHeight-16,true);
+      contained(images[0],0,photoTop,562,photoHeight,true);
+    }else{
+      const cols=images.length===1?1:2,rows=Math.ceil(images.length/cols),gap=12,cw=(1040-(cols-1)*gap)/cols,rh=(photoHeight-(rows-1)*gap)/rows;
+      for(let i=0;i<images.length;i++){const row=Math.floor(i/cols),n=Math.min(cols,images.length-row*cols),x=20+(cols-n)*(cw+gap)/2+(i%cols)*(cw+gap);contained(images[i],x,photoTop+row*(rh+gap),cw,rh,transparentPhotos);}
+    }
+    if(hasFooter){
+      veil(footerTop-20,footerHeight+40);
+      let at=footerTop+16;
+      if(quotation.lines.length)at=write('verse',quotation,540,at,'#2b1e14')+8;
+      if(citation.lines.length)write('reference',citation,540,at,'#8b5b18');
+    }
     return canvas;
   }
   async function encodeProductStory(canvas,quality,transparent){
@@ -9882,25 +9930,28 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     throw Error('No se pudo mantener la historia en 1080 × 1920 con esa calidad. Probá Máxima calidad o un fondo opaco.');
   }
   async function renderProductGalleryCard(gallery=state.productGallery){
-    const {product,photos,photoBackground='original',photoColor='#ffffff',includePrice=true,onProgress=()=>{},format='catalog',quality='max'}=gallery,images=[];let probe=null;
+    const {product,photos,photoBackground='original',photoColor='#ffffff',cardBackground='same',cardColor='#ffffff',includePrice=true,onProgress=()=>{},format='catalog',quality='max'}=gallery,images=[];let probe=null;
     try{
       if(!photos?.length)throw new Error('El producto no tiene fotos.');
-      if(photoBackground.startsWith('asset:'))await loadMockupAssets();
+      const compositionBackground=cardBackground==='same'?photoBackground:cardBackground,compositionColor=cardBackground==='same'?photoColor:cardColor;
+      if(photoBackground.startsWith('asset:')||compositionBackground.startsWith('asset:'))await loadMockupAssets();
       for(const photo of photos){onProgress('Preparando foto '+(images.length+1)+' de '+photos.length+'…');images.push(await createImageBitmap(await productPhotoBlob(product,photo,photoBackground,photoColor)));}
       onProgress('Generando ficha…');
       probe=productGalleryStyleProbe(product);const theme=getComputedStyle(probe),styles={title:getComputedStyle(qs('h2',probe)),verse:getComputedStyle(qs('.detail-verse-text',probe)),reference:getComputedStyle(qs('.detail-verse-reference',probe)),details:getComputedStyle(qs('.detail-description',probe)),price:getComputedStyle(qs('.price',probe))};
       const background=async(ctx,canvas)=>{
-        if(photoBackground==='original')return drawStorefrontExportBackground(ctx,canvas,theme);
-        if(photoBackground==='transparent')return;
-        if(photoBackground.startsWith('asset:')){const asset=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(photoBackground.slice(6)));if(!asset)throw Error('El fondo elegido no está disponible.');drawContained(ctx,await loadMockupImage(asset),0,0,canvas.width,canvas.height,true);return;}
-        ctx.fillStyle=photoBackground==='white'?'#ffffff':photoBackground==='black'?'#000000':photoColor;ctx.fillRect(0,0,canvas.width,canvas.height);
+        if(compositionBackground==='original')return drawStorefrontExportBackground(ctx,canvas,theme);
+        if(compositionBackground==='transparent')return;
+        if(compositionBackground.startsWith('asset:')){const asset=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(compositionBackground.slice(6)));if(!asset)throw Error('El fondo elegido no está disponible.');drawContained(ctx,await loadMockupImage(asset),0,0,canvas.width,canvas.height,true);return;}
+        ctx.fillStyle=compositionBackground==='white'?'#ffffff':compositionBackground==='black'?'#000000':compositionColor;ctx.fillRect(0,0,canvas.width,canvas.height);
       };
       const draw=format==='story'?drawStoryProductGalleryCard:drawCompactProductGalleryCard;
+      const logo=format==='story'?await loadStoryLogo():[];
+      const details=compactGalleryDetails(product),type=format==='story'?storyProductType(product):'';
       const canvas=await draw(document.createElement('canvas'),{
         images,title:product.name||'SALMOS',verse:product.verse_text,reference:product.verse_reference,
-        details:compactGalleryDetails(product),price:includePrice?(product.price_cents>0?money(product.price_cents):'Consultar precio'):'',styles,background,transparent:photoBackground==='transparent'
+        details:type?[type,details].filter(Boolean).join(' · '):details,price:includePrice?(product.price_cents>0?money(product.price_cents):'Consultar precio'):'',styles,background,transparent:compositionBackground==='transparent',transparentPhotos:photoBackground==='transparent',logo
       });
-      const blob=format==='story'?await encodeProductStory(canvas,quality,photoBackground==='transparent'):await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.'+downloadImageExtension(blob)};
+      const blob=format==='story'?await encodeProductStory(canvas,quality,compositionBackground==='transparent'):await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.'+downloadImageExtension(blob)};
     }finally{probe?.remove();images.forEach(image=>image.close?.());}
   }
   async function productShareCoverJpeg(photo){
