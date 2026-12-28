@@ -9794,25 +9794,55 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   async function drawStoryProductGalleryCard(canvas,{images,title,details,price,verse,reference,styles={},background,transparent=false}){
     if(!images.length||images.length>4)throw Error('La historia admite entre una y cuatro fotos por página.');
     canvas.width=1080;canvas.height=1920;
-    const ctx=canvas.getContext('2d'),width=1080,left=56,inner=968,inset=28,contentWidth=inner-2*inset;
+    const ctx=canvas.getContext('2d'),width=1080,left=32,inner=1016,inset=18,contentWidth=inner-2*inset;
     const families={title:styles.title?.fontFamily||'Georgia',details:styles.details?.fontFamily||'system-ui',price:styles.price?.fontFamily||'system-ui',verse:styles.verse?.fontFamily||'Georgia',reference:styles.reference?.fontFamily||'Georgia'};
     const font=(key,size)=>(key==='verse'?'italic ':'normal ')+(key==='title'||key==='price'?'700':key==='verse'||key==='reference'?'600':'500')+' '+size+'px '+families[key];
     const values={title:compactGalleryText(title),details:compactGalleryText(details),price:compactGalleryText(price),verse:compactGalleryText(verse),reference:compactGalleryText(reference)};
     if(document.fonts?.load)await Promise.allSettled(Object.keys(values).map(key=>document.fonts.load(font(key,36),values[key]||'SALMOS')));
-    const fit=(key,value,maxSize,maxLines)=>{
+    const fit=(key,value,maxSize,maxLines,lineWidth=contentWidth,maxHeight=Infinity)=>{
       if(!value)return {size:maxSize,lines:[],lineHeight:0};
       for(let size=maxSize;size>=1;size--){
         ctx.font=font(key,size);
-        const parts=(key==='verse'?galleryVerseParagraphs(value):[value]).map(part=>balancedGalleryLines(ctx,part,contentWidth));
-        if(parts.every(Boolean)&&parts.flat().length<=maxLines)return {size,lines:parts.flat(),lineHeight:Math.ceil(size*1.22)};
+        const parts=(key==='verse'?galleryVerseParagraphs(value):[value]).map(part=>balancedGalleryLines(ctx,part,lineWidth));
+        if(parts.every(Boolean)&&parts.flat().length<=maxLines&&parts.flat().length*Math.ceil(size*1.22)<=maxHeight)return {size,lines:parts.flat(),lineHeight:Math.ceil(size*1.22)};
       }
       throw Error('El texto es demasiado largo para la historia.');
     };
-    const heading=fit('title',values.title,52,2),detail=fit('details',values.details,32,3),quotation=fit('verse',values.verse,36,6),citation=fit('reference',values.reference,25,2),amount=fit('price',values.price,34,1);
+    // Two views: use the vertical space for large, uncut photos and the side space for compact text.
+    if(images.length===2){
+      const top=150,bottom=1660,gap=14,rowHeight=(bottom-top-gap)/2,photoWidth=620,sideWidth=inner-photoWidth-gap,sideInset=14,textWidth=sideWidth-2*sideInset;
+      const iw=image=>image.naturalWidth||image.width,ih=image=>image.naturalHeight||image.height;
+      const titleBlock=fit('title',values.title,39,3,textWidth),detailBlock=fit('details',values.details,27,5,textWidth),priceBlock=fit('price',values.price,32,1,textWidth);
+      const refBlock=fit('reference',values.reference,22,2,textWidth);
+      const verseBlock=fit('verse',values.verse,26,Infinity,textWidth,rowHeight-2*sideInset-9-refBlock.lines.length*refBlock.lineHeight);
+      const info=[['title',titleBlock,'#2b1e14'],['details',detailBlock,'#39291e'],['price',priceBlock,'#633900']].filter(([,b])=>b.lines.length);
+      const scripture=[['verse',verseBlock,'#2b1e14'],['reference',refBlock,'#69400e']].filter(([,b])=>b.lines.length);
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,1080,1920);}
+      await background?.(ctx,canvas);
+      function photo(image,x,y){
+        const scale=Math.min(photoWidth/iw(image),rowHeight/ih(image)),w=iw(image)*scale,h=ih(image)*scale;
+        ctx.drawImage(image,x+(photoWidth-w)/2,y+(rowHeight-h)/2,w,h);
+      }
+      function sidePanel(blocks,x,y){
+        if(!blocks.length)return;
+        const spacing=9,h=2*sideInset+blocks.reduce((sum,[,block])=>sum+block.lines.length*block.lineHeight,0)+spacing*(blocks.length-1);
+        if(h>rowHeight)throw Error('El texto es demasiado largo para la historia.');
+        let at=y+(rowHeight-h)/2;
+        ctx.fillStyle='#fff6e4';ctx.beginPath();ctx.roundRect(x,at,sideWidth,h,18);ctx.fill();at+=sideInset;
+        ctx.textAlign='center';ctx.textBaseline='top';
+        for(const [key,block,ink] of blocks){ctx.font=font(key,block.size);ctx.fillStyle=ink;for(const line of block.lines){ctx.fillText(line,x+sideWidth/2,at);at+=block.lineHeight;}at+=spacing;}
+      }
+      photo(images[0],left,top);sidePanel(info,left+photoWidth+gap,top);
+      const secondY=top+rowHeight+gap;
+      photo(images[1],left+sideWidth+gap,secondY);sidePanel(scripture,left,secondY);
+      return canvas;
+    }
+    const heading=fit('title',values.title,42,2),detail=fit('details',values.details,27,3),quotation=fit('verse',values.verse,27,Infinity,contentWidth,200),citation=fit('reference',values.reference,22,2),amount=fit('price',values.price,30,1);
     const blocks=[['details',detail,'#39291e'],['price',amount,'#633900'],['verse',quotation,'#2b1e14'],['reference',citation,'#69400e']].filter(([,block])=>block.lines.length);
-    const captionHeight=blocks.length?2*inset+blocks.reduce((total,[,block])=>total+block.lines.length*block.lineHeight,0)+12*(blocks.length-1):0;
+    const captionHeight=blocks.length?2*inset+blocks.reduce((total,[,block])=>total+block.lines.length*block.lineHeight,0)+7*(blocks.length-1):0;
     const headingHeight=2*inset+heading.lines.length*heading.lineHeight;
-    const gap=18,top=230,bottom=1500,photoTop=top+headingHeight+gap,available=bottom-photoTop-captionHeight-(captionHeight?gap:0);
+    const gap=14,top=150,bottom=1660,photoTop=top+headingHeight+gap,available=bottom-photoTop-captionHeight-(captionHeight?gap:0);
     if(available<200)throw Error('No hay suficiente espacio para las fotos de esta historia.');
     const iw=image=>image.naturalWidth||image.width,ih=image=>image.naturalHeight||image.height;
     const columns=images.length===1?1:2,rows=Math.ceil(images.length/columns),cellWidth=(inner-(columns-1)*gap)/columns,maxRowHeight=(available-(rows-1)*gap)/rows;
@@ -9824,7 +9854,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     }
     const photoHeight=rowList.reduce((total,row)=>total+row.height,0)+gap*(rows-1);
     const contentHeight=headingHeight+gap+photoHeight+(captionHeight?gap+captionHeight:0);
-    let y=top+Math.max(0,(bottom-top-contentHeight)/2);
+    let y=top+Math.min(24,Math.max(0,(bottom-top-contentHeight)/2));
     ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
     if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,1080,1920);}
     await background?.(ctx,canvas);
@@ -9836,7 +9866,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       row.photos.forEach((image,index)=>{const scale=Math.min(cellWidth/iw(image),row.height/ih(image)),w=iw(image)*scale,h=ih(image)*scale;ctx.drawImage(image,rowX+index*(cellWidth+gap)+(cellWidth-w)/2,y+(row.height-h)/2,w,h);});
       y+=row.height+gap;
     }
-    if(blocks.length){panel(y,captionHeight);y+=inset;for(const [key,block,color] of blocks)y=write(key,block,y,color)+12;}
+    if(blocks.length){panel(y,captionHeight);y+=inset;for(const [key,block,color] of blocks)y=write(key,block,y,color)+7;}
     return canvas;
   }
   async function encodeProductStory(canvas,quality,transparent){
