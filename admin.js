@@ -9406,7 +9406,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const selected=window.SalmosProductGalleryCard.selectedPhotos(photos,options.views?.get(Number(product.id)));
       if(!selected.length)throw new Error('Elegí al menos una vista de este producto.');
       onProgress('Preparando vista múltiple…');
-      const card=await renderProductGalleryCard({product,photos:selected});
+      const card=await renderProductGalleryCard({product,photos:selected,photoBackground:options.background,photoColor:options.color});
       const blob=await prepareDownloadQuality(card.blob,options.quality);
       assertPhotoDownloadActive(run);
       const leaf=`${batch.stem}-multiple.${downloadImageExtension(blob)}`;
@@ -9500,8 +9500,8 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const multiple=choice.value==='multiple';
       dialog.classList.toggle('product-multiple-download',multiple);
       dialog.classList.toggle('tiny-dialog',!multiple);
-      qs('[data-download-background-field]',dialog).hidden=multiple;
-      qs('[data-download-color-field]',dialog).classList.toggle('hidden',multiple||background.value!=='color');
+      qs('[data-download-background-field]',dialog).hidden=false;
+      qs('[data-download-color-field]',dialog).classList.toggle('hidden',background.value!=='color');
       picker.hidden=!multiple||allSelected();
       start.textContent=allSelected()||choice.value==='all'?'Descargar ZIP':'Descargar';
       if(filterField)filterField.hidden=!['all','multiple'].includes(choice.value);
@@ -9534,7 +9534,8 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     choice.value=initialChoice;
     choice.onchange=sync;
     if(filterSelect)filterSelect.onchange=()=>{pickedViews.clear();sync();};
-    background.onchange=quality.onchange=color.onchange=clearPrepared;
+    background.onchange=()=>{qs('[data-download-color-field]',dialog).classList.toggle('hidden',background.value!=='color');clearPrepared();};
+    quality.onchange=color.onchange=clearPrepared;
     const download=async(retryPending=false,forShare=false)=>{
       if(run||start.disabled)return;
       run={cancelled:false};
@@ -9624,16 +9625,110 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     paint.drawImage(image,0,0,width,width*image.height/image.width);const overlay=paint.createLinearGradient(0,0,0,canvas.height);overlay.addColorStop(0,theme.getPropertyValue('--store-background-top').trim());overlay.addColorStop(1,theme.getPropertyValue('--store-background-bottom').trim());paint.fillStyle=overlay;paint.fillRect(0,0,canvas.width,canvas.height);
     ctx.save();ctx.globalAlpha=1;ctx.fillStyle=theme.getPropertyValue('--store-background-color').trim();ctx.fillRect(0,0,canvas.width,canvas.height);ctx.globalAlpha=Math.max(0,Math.min(1,Number(theme.getPropertyValue('--store-background-opacity'))));ctx.drawImage(layer,0,0);ctx.restore();layer.width=layer.height=1;
   }
+  function compactGalleryText(value){return String(value||'').replace(/\s+/g,' ').trim();}
+  function compactGalleryDetails(product){
+    return productGalleryDetails(product).split('·').map(part=>part.trim()).filter(part=>part&&!/^color(?:es)?\b/i.test(part)).join(' · ');
+  }
+  // Use the fewest lines that fit, then balance their lengths to avoid isolated words.
+  function balancedGalleryLines(ctx,value,maxWidth){
+    const words=compactGalleryText(value).split(' ').filter(Boolean);
+    if(!words.length)return [];
+    if(words.some(word=>ctx.measureText(word).width>maxWidth))return null;
+    const greedy=[];let line='';
+    for(const word of words){const next=line?line+' '+word:word;if(line&&ctx.measureText(next).width>maxWidth){greedy.push(line);line=word;}else line=next;}
+    if(line)greedy.push(line);
+    if(greedy.length<2||words.length>350)return greedy;
+    const count=greedy.length,target=ctx.measureText(words.join(' ')).width/count;
+    const memo=new Map();
+    function solve(start,remaining){
+      if(!remaining)return start===words.length?{cost:0,lines:[]}:null;
+      const key=start+':'+remaining;if(memo.has(key))return memo.get(key);
+      let best=null,text='';
+      for(let end=start;end<=words.length-remaining;end++){
+        text+=(text?' ':'')+words[end];const w=ctx.measureText(text).width;if(w>maxWidth)break;
+        const tail=solve(end+1,remaining-1);if(!tail)continue;
+        const cost=(w-target)**2+(end===start&&words.length>count?maxWidth**2:0)+tail.cost;
+        if(!best||cost<best.cost)best={cost,lines:[text,...tail.lines]};
+      }
+      memo.set(key,best);return best;
+    }
+    return solve(0,count)?.lines||greedy;
+  }
+  async function drawCompactProductGalleryCard(canvas,{images,title,details,price,verse,reference,styles={},background,transparent=false}){
+    if(!images.length)throw Error('Elegí al menos una vista.');
+    const columns=Math.min(2,images.length),width=columns===1?1080:1800,u=width/1800,padding=Math.round(30*u),gap=Math.round(20*u),inset=Math.round(26*u);
+    const cell=(width-2*padding-gap*(columns-1))/columns,inner=width-2*(padding+inset),cap=Math.floor(width*.17);
+    const ctx=canvas.getContext('2d'),family=(key,fallback)=>styles[key]?.fontFamily||fallback;
+    const fonts={title:family('title','Georgia'),details:family('details','system-ui'),price:family('price','system-ui'),verse:family('verse','Georgia'),reference:family('reference','Georgia')};
+    const font=(key,size)=>'normal '+(key==='title'||key==='price'?'700':key==='reference'?'600':'500')+' '+size+'px '+fonts[key];
+    const values={title:compactGalleryText(title),details:compactGalleryText(details),price:compactGalleryText(price),verse:compactGalleryText(verse),reference:compactGalleryText(reference)};
+    if(document.fonts?.load)await Promise.allSettled(Object.keys(values).map(key=>document.fonts.load(font(key,Math.round(35*u)),values[key]||'SALMOS')));
+    function measure(key,size,text){ctx.font=font(key,size);return ctx.measureText(text).width;}
+    const rowGap=Math.round(16*u);
+    let titleSize=Math.round(42*u),detailsSize=Math.round(32*u),priceSize=Math.round(47*u);
+    const priceLimit=inner*.28;
+    while(priceSize>1&&measure('price',priceSize,values.price)>priceLimit)priceSize--;
+    const priceWidth=measure('price',priceSize,values.price),leftLimit=inner-priceWidth-rowGap;
+    const separator=values.title&&values.details?' · ':'';
+    while(titleSize>1&&measure('title',titleSize,values.title)+measure('details',detailsSize,separator+values.details)>leftLimit){titleSize--;detailsSize=Math.max(1,Math.round(titleSize*.76));}
+    if(measure('title',titleSize,values.title)+measure('details',detailsSize,separator+values.details)>leftLimit)throw Error('El nombre y la descripción son demasiado largos para una línea.');
+    const rowHeight=Math.ceil(Math.max(titleSize,detailsSize,priceSize)*1.26);
+    const textGap=Math.round(12*u),refGap=Math.round(7*u);
+    let refSize=Math.round(25*u);
+    while(refSize>1&&measure('reference',refSize,values.reference)>inner)refSize--;
+    const refHeight=values.reference?Math.ceil(refSize*1.24):0;
+    const fixed=2*inset+rowHeight+(values.verse?textGap:0)+(values.reference?refGap+refHeight:0);
+    let verseSize=Math.round(34*u),lines=[],lineHeight=0;
+    if(values.verse){
+      for(;verseSize>=1;verseSize--){
+        ctx.font=font('verse',verseSize);
+        const h=Math.ceil(verseSize*1.28),maxLines=Math.floor((cap-fixed)/h);
+        if(maxLines<1||ctx.measureText(values.verse).width>maxLines*inner)continue;
+        const candidate=balancedGalleryLines(ctx,values.verse,inner);
+        if(candidate&&candidate.length<=maxLines){lines=candidate;lineHeight=h;break;}
+      }
+      if(!lines.length)throw Error('El versículo es demasiado largo para la ficha compacta.');
+    }
+    const captionHeight=fixed+lines.length*lineHeight;
+    const iw=image=>image.naturalWidth||image.width,ih=image=>image.naturalHeight||image.height,rows=[];
+    for(let i=0;i<images.length;i+=columns){const photos=images.slice(i,i+columns);rows.push({photos,height:Math.min(cell*1.25,Math.max(...photos.map(image=>cell*ih(image)/iw(image))))});}
+    const height=Math.ceil(2*padding+rows.reduce((sum,row)=>sum+row.height+gap,0)+captionHeight);
+    if(width*height>64000000||height>16384)throw Error('Hay demasiadas fotos para una sola imagen.');
+    canvas.width=width;canvas.height=height;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    if(!transparent){ctx.fillStyle='#20160e';ctx.fillRect(0,0,width,height);}
+    await background?.(ctx,canvas);
+    let y=padding;
+    for(const row of rows){const rowX=padding+(columns-row.photos.length)*(cell+gap)/2;
+      row.photos.forEach((image,index)=>{const scale=Math.min(cell/iw(image),row.height/ih(image)),w=iw(image)*scale,h=ih(image)*scale;ctx.drawImage(image,rowX+index*(cell+gap)+(cell-w)/2,y+(row.height-h)/2,w,h);});
+      y+=row.height+gap;
+    }
+    ctx.fillStyle='#fff6e4';ctx.beginPath();ctx.roundRect(padding,y,width-2*padding,captionHeight,Math.round(25*u));ctx.fill();
+    y+=inset;const left=padding+inset,right=width-padding-inset;
+    ctx.textBaseline='middle';ctx.textAlign='left';ctx.font=font('title',titleSize);ctx.fillStyle='#2b1e14';ctx.fillText(values.title,left,y+rowHeight/2);
+    const titleWidth=ctx.measureText(values.title).width;
+    ctx.font=font('details',detailsSize);ctx.fillStyle='#39291e';ctx.fillText(separator+values.details,left+titleWidth,y+rowHeight/2);
+    ctx.textAlign='right';ctx.font=font('price',priceSize);ctx.fillStyle='#633900';ctx.fillText(values.price,right,y+rowHeight/2);
+    y+=rowHeight;ctx.textAlign='center';ctx.textBaseline='top';
+    if(lines.length){y+=textGap;ctx.font=font('verse',verseSize);ctx.fillStyle='#2b1e14';for(const text of lines){ctx.fillText(text,width/2,y);y+=lineHeight;}}
+    if(values.reference){y+=refGap;ctx.font=font('reference',refSize);ctx.fillStyle='#69400e';ctx.fillText(values.reference,width/2,y);}
+    return canvas;
+  }
   async function renderProductGalleryCard(gallery=state.productGallery){
-    const {product,photos}=gallery,images=[];let probe=null;
+    const {product,photos,photoBackground='original',photoColor='#ffffff'}=gallery,images=[];let probe=null;
     try{
       if(!photos?.length)throw new Error('El producto no tiene fotos.');
-      for(const photo of photos){const response=await fetch(apiUrl(photo.url),{credentials:'include'});if(!response.ok)throw new Error('No se pudo abrir una foto.');images.push(await createImageBitmap(await response.blob()));}
+      if(photoBackground.startsWith('asset:'))await loadMockupAssets();
+      for(const photo of photos)images.push(await createImageBitmap(await productPhotoBlob(product,photo,photoBackground,photoColor)));
       probe=productGalleryStyleProbe(product);const theme=getComputedStyle(probe),styles={title:getComputedStyle(qs('h2',probe)),verse:getComputedStyle(qs('.detail-verse-text',probe)),reference:getComputedStyle(qs('.detail-verse-reference',probe)),details:getComputedStyle(qs('.detail-description',probe)),price:getComputedStyle(qs('.price',probe))};
-      const canvas=await window.SalmosProductGalleryCard.draw(document.createElement('canvas'),{
+      const background=async(ctx,canvas)=>{
+        if(photoBackground==='original')return drawStorefrontExportBackground(ctx,canvas,theme);
+        if(photoBackground==='transparent')return;
+        if(photoBackground.startsWith('asset:')){const asset=state.mockupAssets.find(a=>a.asset_type==='background'&&Number(a.id)===Number(photoBackground.slice(6)));if(!asset)throw Error('El fondo elegido no está disponible.');drawContained(ctx,await loadMockupImage(asset),0,0,canvas.width,canvas.height,true);return;}
+        ctx.fillStyle=photoBackground==='white'?'#ffffff':photoBackground==='black'?'#000000':photoColor;ctx.fillRect(0,0,canvas.width,canvas.height);
+      };
+      const canvas=await drawCompactProductGalleryCard(document.createElement('canvas'),{
         images,title:product.name||'SALMOS',verse:product.verse_text,reference:product.verse_reference,
-        details:productGalleryDetails(product),price:product.price_cents>0?money(product.price_cents):'Consultar precio',styles,
-        background:(ctx,canvas)=>drawStorefrontExportBackground(ctx,canvas,theme)
+        details:compactGalleryDetails(product),price:product.price_cents>0?money(product.price_cents):'Consultar precio',styles,background,transparent:photoBackground==='transparent'
       });
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar la imagen.');return {blob,name:'SALMOS-'+String(product.slug||product.name||'producto').replace(/[^a-z0-9_-]+/gi,'-')+'.png'};
     }finally{probe?.remove();images.forEach(image=>image.close?.());}
