@@ -9629,9 +9629,15 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function compactGalleryDetails(product){
     return productGalleryDetails(product).split('·').map(part=>part.trim()).filter(part=>part&&!/^color(?:es)?\b/i.test(part)).join(' · ');
   }
+  // Closing and opening dots belong to different phrases, not to the same line.
+  function galleryVerseParagraphs(value){
+    return compactGalleryText(value).replace(/·\s*·/g,'·\n·').split('\n').map(part=>part.trim()).filter(Boolean);
+  }
   // Use the fewest lines that fit, then balance their lengths to avoid isolated words.
   function balancedGalleryLines(ctx,value,maxWidth){
     const words=compactGalleryText(value).split(' ').filter(Boolean);
+    if(words.length>1&&words[0]==='·')words.splice(0,2,words[0]+' '+words[1]);
+    for(let i=1;i<words.length;i++)if(words[i]==='·'){words.splice(i-1,2,words[i-1]+' '+words[i]);i--;}
     if(!words.length)return [];
     if(words.some(word=>ctx.measureText(word).width>maxWidth))return null;
     const greedy=[];let line='';
@@ -9660,12 +9666,12 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const cell=(width-2*padding-gap*(columns-1))/columns,inner=width-2*(padding+inset),cap=Math.floor(width*.17);
     const ctx=canvas.getContext('2d'),family=(key,fallback)=>styles[key]?.fontFamily||fallback;
     const fonts={title:family('title','Georgia'),details:family('details','system-ui'),price:family('price','system-ui'),verse:family('verse','Georgia'),reference:family('reference','Georgia')};
-    const font=(key,size)=>'normal '+(key==='title'||key==='price'?'700':key==='reference'?'600':'500')+' '+size+'px '+fonts[key];
+    const font=(key,size)=>(key==='verse'?'italic ':'normal ')+(key==='title'||key==='price'?'700':key==='verse'||key==='reference'?'600':'500')+' '+size+'px '+fonts[key];
     const values={title:compactGalleryText(title),details:compactGalleryText(details),price:compactGalleryText(price),verse:compactGalleryText(verse),reference:compactGalleryText(reference)};
     if(document.fonts?.load)await Promise.allSettled(Object.keys(values).map(key=>document.fonts.load(font(key,Math.round(35*u)),values[key]||'SALMOS')));
     function measure(key,size,text){ctx.font=font(key,size);return ctx.measureText(text).width;}
     const rowGap=Math.round(16*u);
-    let titleSize=Math.round(42*u),detailsSize=Math.round(32*u),priceSize=Math.round(47*u);
+    let titleSize=Math.round(42*u),detailsSize=Math.round(32*u),priceSize=Math.round(34*u);
     const priceLimit=inner*.28;
     while(priceSize>1&&measure('price',priceSize,values.price)>priceLimit)priceSize--;
     const priceWidth=measure('price',priceSize,values.price),leftLimit=inner-priceWidth-rowGap;
@@ -9680,11 +9686,14 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const fixed=2*inset+rowHeight+(values.verse?textGap:0)+(values.reference?refGap+refHeight:0);
     let verseSize=Math.round(34*u),lines=[],lineHeight=0;
     if(values.verse){
+      const paragraphs=galleryVerseParagraphs(values.verse);
       for(;verseSize>=1;verseSize--){
         ctx.font=font('verse',verseSize);
         const h=Math.ceil(verseSize*1.28),maxLines=Math.floor((cap-fixed)/h);
         if(maxLines<1||ctx.measureText(values.verse).width>maxLines*inner)continue;
-        const candidate=balancedGalleryLines(ctx,values.verse,inner);
+        if(paragraphs.length>maxLines)continue;
+        const parts=paragraphs.map(part=>balancedGalleryLines(ctx,part,inner));
+        const candidate=parts.every(Boolean)?parts.flat():null;
         if(candidate&&candidate.length<=maxLines){lines=candidate;lineHeight=h;break;}
       }
       if(!lines.length)throw Error('El versículo es demasiado largo para la ficha compacta.');
