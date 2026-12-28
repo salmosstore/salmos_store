@@ -9335,9 +9335,20 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     for(const item of layers){if((item.bakedViewKeys||[]).includes(key)||base.pose!=='both'&&(item.printSide||'front')!==side)continue;const p=item.mockupPlacements?.[key]||item.mockupPlacement;if(!p)throw new Error('Falta la posición de una estampa.');const asset=item.kind==='text'?{id:'text:'+item.layerId}:state.designAssets.find(a=>Number(a.id)===Number(item.designAssetId));if(!asset)throw new Error('Falta una estampa del montaje.');const layer={item,asset:item.designAppearance?{...asset,...item.designAppearance}:item.designColor?{...asset,preview_color:item.designColor}:asset};const image=await loadMockupLayerImage(layer,Math.ceil(p.w*canvas.width));drawMockupLayer(ctx,image,{x:p.x*canvas.width,y:p.y*canvas.height,w:p.w*canvas.width,h:p.h*canvas.height,rotation:p.rotation||0,item,asset:layer.asset},false,canvas);}applyCanvasBrightness(ctx,canvas,view.brightness??100,view.saturation??100);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('No se pudo preparar el montaje.');return blob;
   }
   function productDownloadPhotos(product){return (product.images||[]).filter(photo=>photo.media_type!=='video'&&!/\.(mp4|webm|mov|m4v|ogv)(?:$|\?)/i.test(photo.r2_key||photo.url||'')).map(photo=>({...photo}));}
+  // Classify by the saved mount's source, never by its position in the gallery.
+  function productDownloadPhotoKind(product,photo){
+    const project=product.mount?.project,entry=Object.entries(project?.views||{}).find(([,view])=>!view.removed&&Number(view.outputMediaId)===Number(photo.id));
+    const baseId=Number(entry?.[1]?.baseId),asset=baseId>0?state.mockupAssets.find(item=>Number(item.id)===baseId):null;
+    if(asset&&asset.asset_type==='base'&&asset.gender)return mockupAssetCategory(asset)==='Persona'?'models':'hangers';
+    if(asset&&asset.asset_type==='cap')return 'hangers';
+    return 'unknown';
+  }
+  function filterProductDownloadPhotos(product,photos,filter='all'){
+    return filter==='all'?photos:photos.filter(photo=>productDownloadPhotoKind(product,photo)===filter);
+  }
   function productPhotoDownloadFields(photos,bulk=false,maxViews=photos.length){
     const views=Array.from({length:Math.max(1,maxViews)},(_,index)=>`<option value="${index}">Foto ${index+1}${bulk?' de cada producto':photos[index]?.alt_text?' · '+escapeHtml(photos[index].alt_text):''}</option>`).join('');
-    return `<label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label><label class="field" data-download-background-field>Fondo<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label><fieldset class="product-view-picker" data-multiple-picker hidden>
+    return `<label class="field">Vista<select class="select" data-download-photo-choice><option value="all">Todas las fotos${bulk?' de cada producto':` (${photos.length})`} · ZIP</option><option value="multiple">Vista múltiple · versículo y datos${bulk?' de cada producto':''}</option>${views}</select></label>${bulk?'<label class="field" data-download-filter-field>Fotos de todos los productos<select class="select" data-download-photo-filter><option value="all">Todas las fotos</option><option value="models">Solo fotos con modelos</option><option value="hangers">Solo fotos en percha / de producto</option></select></label>':''}<label class="field" data-download-background-field>Fondo<select class="select" data-download-photo-background>${productPhotoBackgroundOptions()}</select></label><label class="field hidden" data-download-color-field>Color<input type="color" value="#ffffff" data-download-photo-color></label><fieldset class="product-view-picker" data-multiple-picker hidden>
         <legend>Fotos para la vista múltiple</legend>
         ${bulk?'<label class="field">Producto<select class="select" data-multiple-product></select></label>':''}
         <div class="product-view-picker-head">
@@ -9351,7 +9362,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function productPhotoBackgroundOptions(){return `<option value="original">Original</option><option value="transparent">Transparente</option><option value="white">Blanco</option><option value="black">Negro</option><option value="color">Elegir color</option>${state.mockupAssets.filter(asset=>asset.asset_type==='background'&&!Number(asset.duplicate_of)).map(asset=>`<option value="asset:${asset.id}">${escapeHtml(asset.name||'Fondo cargado')}</option>`).join('')}`;}
   function assertPhotoDownloadActive(run){if(run.cancelled){const error=new Error('Descarga cancelada.');error.name='AbortError';throw error;}}
   async function prepareProductPhotoFiles(product,options,onProgress=()=>{},run={cancelled:false}){
-    const photos=productDownloadPhotos(product),batch=productPhotoDownloadBatch(product);if(!photos.length)throw new Error('No tiene fotos para descargar.');assertPhotoDownloadActive(run);
+    const allPhotos=productDownloadPhotos(product),filter=options.filter||'all',photos=filterProductDownloadPhotos(product,allPhotos,filter),batch=productPhotoDownloadBatch(product);
+    assertPhotoDownloadActive(run);
+    if(filter!=='all'&&!photos.length)return {files:[],skipped:allPhotos.some(photo=>productDownloadPhotoKind(product,photo)==='unknown')?'Sin fotos identificadas del tipo elegido (hay fotos sin clasificar).':'Sin fotos del tipo elegido.'};
+    if(!photos.length)throw new Error('No tiene fotos para descargar.');
+    const unclassified=filter==='all'?0:allPhotos.filter(photo=>productDownloadPhotoKind(product,photo)==='unknown').length;
     if(options.choice==='multiple'){
       const selected=window.SalmosProductGalleryCard.selectedPhotos(photos,options.views?.get(Number(product.id)));
       if(!selected.length)throw new Error('Elegí al menos una vista de este producto.');
@@ -9360,12 +9375,12 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const blob=await prepareDownloadQuality(card.blob,options.quality);
       assertPhotoDownloadActive(run);
       const leaf=`${batch.stem}-multiple.${downloadImageExtension(blob)}`;
-      return {files:[{name:`${batch.folder}/${leaf}`,blob}],filename:`SALMOS-${leaf}`};
+      return {files:[{name:`${batch.folder}/${leaf}`,blob}],filename:`SALMOS-${leaf}`,unclassified};
     }
     const index=Number(options.choice),selected=options.choice==='all'?photos:Number.isInteger(index)&&index>=0&&index<photos.length?[photos[index]]:[];
     if(!selected.length)throw new Error(`No tiene la foto ${index+1}.`);
-    const files=[];for(const photo of selected){assertPhotoDownloadActive(run);onProgress(`Preparando foto ${files.length+1} de ${selected.length}…`);const blob=await prepareDownloadQuality(await productPhotoBlob(product,photo,options.background,options.color),options.quality);assertPhotoDownloadActive(run);files.push({name:`${batch.folder}/${batch.stem}-${String(photos.indexOf(photo)+1).padStart(2,'0')}.${downloadImageExtension(blob)}`,blob});}
-    return {files,filename:options.choice==='all'?batch.filename:`${batch.stem}-${String(index+1).padStart(2,'0')}.${downloadImageExtension(files[0].blob)}`};
+    const files=[];for(const photo of selected){assertPhotoDownloadActive(run);onProgress(`Preparando foto ${files.length+1} de ${selected.length}…`);const blob=await prepareDownloadQuality(await productPhotoBlob(product,photo,options.background,options.color),options.quality);assertPhotoDownloadActive(run);files.push({name:`${batch.folder}/${batch.stem}-${String(allPhotos.indexOf(photo)+1).padStart(2,'0')}.${downloadImageExtension(blob)}`,blob});}
+    return {files,filename:options.choice==='all'?batch.filename:`${batch.stem}-${String(index+1).padStart(2,'0')}.${downloadImageExtension(files[0].blob)}`,unclassified};
   }
   function showProductPhotoDownload({product=null,products=[],selection=false,sequence=state.productDownloadSequence,initialChoice='all'}){
     const bulk=!product,photos=product?productDownloadPhotos(product):[],maxViews=bulk?Math.max(1,...products.map(item=>(item.images||state.stockItems.find(row=>Number(row.product_id)===Number(item.id))?.images||[]).length)):photos.length;
@@ -9377,6 +9392,8 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       productSelect=qs('[data-multiple-product]',dialog),pickedViews=new Map(),loadedProducts=new Map();
     let pickerRequest=0,pickerReady=false;
     const {photoKey}=window.SalmosProductGalleryCard;
+    const filterSelect=qs('[data-download-photo-filter]',dialog),filterField=qs('[data-download-filter-field]',dialog);
+    const activeFilter=()=>bulk&&['all','multiple'].includes(choice.value)?filterSelect.value:'all';
     if(product)loadedProducts.set(Number(product.id),product);
     if(productSelect)for(const item of products)productSelect.add(new Option(item.name,item.id));
     const chosenProductId=()=>Number(product?.id??productSelect?.value);
@@ -9386,9 +9403,9 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       start.disabled=share.disabled=Boolean(run||missing);
     }
     function paintPhotoPicker(item){
-      const id=Number(item.id),rows=productDownloadPhotos(item),selection=pickedViews.get(id);
+      const id=Number(item.id),allRows=productDownloadPhotos(item),rows=filterProductDownloadPhotos(item,allRows,activeFilter()),selection=pickedViews.get(id);
       pickerGrid.innerHTML=rows.map((photo,index)=>{
-        const key=photoKey(photo),name='Vista '+(index+1);
+        const key=photoKey(photo),name='Vista '+(allRows.indexOf(photo)+1);
         return `<label class="product-view-picker-card">
           <input type="checkbox" value="${escapeHtml(key)}" aria-label="Incluir ${name}" ${!selection||selection.has(key)?'checked':''}>
           <img crossorigin="use-credentials" src="${escapeHtml(apiUrl(photo.url))}" alt="" loading="lazy" decoding="async">
@@ -9396,10 +9413,10 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         </label>`;
       }).join('');
       const keys=rows.map(photoKey);
-      pickerReady=rows.length>0;
+      pickerReady=rows.length>0||activeFilter()!=='all';
       const count=()=>{
         const checked=qsa('input:checked',pickerGrid).length;
-        pickerCount.textContent=rows.length?`${checked} de ${rows.length} seleccionadas`:'Este producto no tiene fotos.';
+        pickerCount.textContent=rows.length?`${checked} de ${rows.length} seleccionadas`:activeFilter()!=='all'?'Sin fotos identificadas del tipo elegido. Se omitirá este producto.':'Este producto no tiene fotos.';
         pickerToggle.disabled=!rows.length;
         pickerToggle.textContent=rows.length&&checked===rows.length?'Desmarcar todas':'Marcar todas';
         syncDownloadButtons();
@@ -9423,12 +9440,13 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       const id=chosenProductId();
       if(!id)return;
       const saved=loadedProducts.get(id);
-      if(saved){paintPhotoPicker(saved);return;}
+      if(saved&&activeFilter()==='all'){paintPhotoPicker(saved);return;}
       pickerReady=false;
       pickerGrid.replaceChildren();pickerToggle.disabled=true;
       pickerCount.textContent='Cargando fotos…';syncDownloadButtons();
       try{
-        const {item}=await api('/api/admin/products/'+id);
+        if(activeFilter()!=='all')await loadMockupAssets();
+        const item=saved||(await api('/api/admin/products/'+id)).item;
         if(!item)throw Error('Producto no encontrado.');
         loadedProducts.set(id,item);
         if(request===pickerRequest&&dialog.open)paintPhotoPicker(item);
@@ -9443,6 +9461,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       qs('[data-download-background-field]',dialog).hidden=multiple;
       qs('[data-download-color-field]',dialog).classList.toggle('hidden',multiple||background.value!=='color');
       picker.hidden=!multiple;
+      if(filterField)filterField.hidden=!['all','multiple'].includes(choice.value);
       clearPrepared();
       if(multiple)void showPhotoPicker();
       else{++pickerRequest;syncDownloadButtons();}
@@ -9450,30 +9469,32 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(productSelect)productSelect.onchange=()=>void showPhotoPicker();
     choice.value=initialChoice;
     choice.onchange=sync;
+    if(filterSelect)filterSelect.onchange=()=>{pickedViews.clear();sync();};
     background.onchange=quality.onchange=color.onchange=clearPrepared;
     const download=async(retryPending=false,forShare=false)=>{
       if(run||start.disabled)return;
       run={cancelled:false};
       const currentRun=run,targets=bulk?(retryPending?[...pending]:products):[product];
-      const options={choice:choice.value,background:background.value,color:color.value,quality:quality.value,views:new Map(pickedViews)};
-      const files=[],failures=[];let completed=0,filename='';
+      const options={choice:choice.value,background:background.value,color:color.value,quality:quality.value,views:new Map(pickedViews),filter:activeFilter()};
+      const files=[],failures=[],skipped=[],unclassified=[];let completed=0,filename='';
       picker.disabled=true;
-      for(const control of [choice,background,color,quality,start,retry,share])control.disabled=true;
+      for(const control of [choice,background,color,quality,filterSelect,start,retry,share].filter(Boolean))control.disabled=true;
       cancel.hidden=false;retry.hidden=true;
       try{
+        if(options.filter!=='all')await loadMockupAssets();
         for(let index=0;index<targets.length;index++){
           assertPhotoDownloadActive(currentRun);const target=targets[index],prefix=bulk?`${index+1} de ${targets.length} · ${target.name}: `:'';
           try{
             status.textContent=prefix+'Cargando fotos…';const item=loadedProducts.get(Number(target.id))||(await api(`/api/admin/products/${Number(target.id)}`)).item;if(!item)throw new Error('Producto no encontrado.');assertPhotoDownloadActive(currentRun);
-            const result=await prepareProductPhotoFiles(item,options,message=>{status.textContent=prefix+message;},currentRun);files.push(...result.files);filename=result.filename;completed++;
+            const result=await prepareProductPhotoFiles(item,options,message=>{status.textContent=prefix+message;},currentRun);if(result.skipped){skipped.push(`${target.name}: ${result.skipped}`);continue;}if(result.unclassified)unclassified.push(`${target.name}: ${result.unclassified}`);files.push(...result.files);filename=result.filename;completed++;
           }catch(error){if(error.name==='AbortError'||error.sessionExpired||!bulk)throw error;failures.push({...target,error:error.message});}
         }
         assertPhotoDownloadActive(currentRun);pending=failures;
-        if(forShare&&files.length){preparedShare=files;share.textContent='Compartir imágenes preparadas';}else if(files.length){status.textContent='Armando ZIP…';if(bulk)for(const file of files){const parts=file.name.split('/'),folder=parts[0].replace(/-\d{14}-[a-f0-9]{8}$/i,''),leaf=parts.at(-1);file.name=`SALMOS-productos/${folder}-${leaf}`;}const blob=bulk||options.choice==='all'?await zipProductViews(files):files[0].blob;assertPhotoDownloadActive(currentRun);if(bulk){const stamp=new Date().toISOString().replace(/[:.]/g,'-');filename=`SALMOS-productos-${stamp}.zip`;}triggerPhotoDownload(blob,filename);if(!failures.length)dialog.close();}
-        status.textContent=(files.length?forShare?'Imágenes listas. Tocá Compartir para elegir la aplicación.':bulk?`Descarga preparada: ${completed} productos · ${files.length} imágenes.`:'Descarga preparada.':'No se pudo preparar ninguna imagen.')+(failures.length?'\nPendientes:\n'+failures.map(item=>`${item.name}: ${item.error}`).join('\n'):'');retry.hidden=!pending.length;
+        if(forShare&&files.length){preparedShare=files;share.textContent='Compartir imágenes preparadas';}else if(files.length){status.textContent='Armando ZIP…';if(bulk)for(const file of files){const parts=file.name.split('/'),folder=parts[0].replace(/-\d{14}-[a-f0-9]{8}$/i,''),leaf=parts.at(-1);file.name=`SALMOS-productos/${folder}-${leaf}`;}const blob=bulk||options.choice==='all'?await zipProductViews(files):files[0].blob;assertPhotoDownloadActive(currentRun);if(bulk){const stamp=new Date().toISOString().replace(/[:.]/g,'-');filename=`SALMOS-productos-${stamp}.zip`;}triggerPhotoDownload(blob,filename);if(!failures.length&&!skipped.length&&!unclassified.length)dialog.close();}
+        status.textContent=(files.length?forShare?'Imágenes listas. Tocá Compartir para elegir la aplicación.':bulk?`Descarga preparada: ${completed} productos · ${files.length} imágenes.`:'Descarga preparada.':'No se pudo preparar ninguna imagen.')+(failures.length?'\nPendientes:\n'+failures.map(item=>`${item.name}: ${item.error}`).join('\n'):'')+(skipped.length?'\nProductos omitidos:\n'+skipped.join('\n'):'')+(unclassified.length?'\nFotos sin clasificación omitidas:\n'+unclassified.join('\n'):'');retry.hidden=!pending.length;
       }catch(error){status.textContent=error.name==='AbortError'?'Descarga cancelada.':error.message;}
       finally{
-        for(const control of [choice,background,color,quality,retry])control.disabled=false;
+        for(const control of [choice,background,color,quality,filterSelect,retry].filter(Boolean))control.disabled=false;
         picker.disabled=false;
         cancel.hidden=true;run=null;syncDownloadButtons();
       }
