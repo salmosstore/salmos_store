@@ -592,7 +592,7 @@
       content=favs.length?`<div class="account-list">${favs.map(p=>`<button class="account-product-row" data-open-favorite="${p.id}">${p.primary_image_url?`<img src="${escapeHtml(p.primary_image_url)}" alt="">`:'<span class="account-product-placeholder">S</span>'}<span><strong>${escapeHtml(p.name)}</strong><small>${storefrontPriceLabel(p)}</small></span><b>›</b></button>`).join('')}</div>`:'<div class="empty-state"><strong>Todavía no guardaste favoritos.</strong>Tocá el corazón de cualquier producto.</div>';
     }
     if(state.accountTab==='orders'){
-      content=state.auth.orders.length?`<div class="account-orders">${state.auth.orders.map(o=>`<div class="account-order"><div><strong>${escapeHtml(o.code)}</strong><small>${new Date(o.created_at).toLocaleDateString('es-AR')}</small></div><div class="account-order-total">${money(o.total_cents)}</div><div class="account-statuses"><span>${escapeHtml(statusLabel(o.payment_status))}</span><span>${escapeHtml(statusLabel(o.fulfillment_status))}</span></div>${o.tracking_number?`<small>Seguimiento: ${escapeHtml(o.tracking_number)}</small>`:''}</div>`).join('')}</div>`:'<div class="empty-state"><strong>Todavía no hay pedidos en esta cuenta.</strong>Las compras que hagas conectado con Google aparecerán acá.</div>';
+      content=state.auth.orders.length?`<div class="account-orders">${state.auth.orders.map(o=>`<div class="account-order"><div><strong>${escapeHtml(o.code)}</strong><small>${new Date(o.created_at).toLocaleDateString('es-AR')}</small></div><div class="account-order-total">${money(o.total_cents)}</div><div class="account-statuses"><span>${escapeHtml(Number(o.deposit_paid_cents)>0&&Number(o.balance_due_cents)>0?'Seña abonada':statusLabel(o.payment_status))}</span><span>${escapeHtml(statusLabel(o.fulfillment_status))}</span></div>${Number(o.balance_due_cents)>0?`<small>Saldo pendiente: ${money(o.balance_due_cents)}</small>`:''}${o.tracking_number?`<small>Seguimiento: ${escapeHtml(o.tracking_number)}</small>`:''}</div>`).join('')}</div>`:'<div class="empty-state"><strong>Todavía no hay pedidos en esta cuenta.</strong>Las compras que hagas conectado con Google aparecerán acá.</div>';
     }
     if(state.accountTab==='addresses'){
       const rows=state.auth.addresses.map(a=>`<div class="account-address"><div><strong>${escapeHtml(a.label||'Dirección')}</strong>${a.is_default?'<span class="mini-pill">Predeterminada</span>':''}<p>${escapeHtml(a.formatted_address)}</p>${a.recipient_name?`<small>${escapeHtml(a.recipient_name)}${a.phone?' · '+escapeHtml(a.phone):''}</small>`:''}</div><div class="account-address-actions">${!a.is_default?`<button class="btn btn-ghost" data-default-address="${a.id}">Usar por defecto</button>`:''}<button class="btn btn-danger" data-delete-address="${a.id}">Eliminar</button></div></div>`).join('');
@@ -1265,6 +1265,60 @@
   }
 
   function publicVariantStock(variant){return Math.max(0,Number(variant?.virtual_stock??variant?.available_stock)||0);}
+  // Enabled only by the payment server once partial-payment support is deployed.
+  function stockDepositsEnabled(){return state.config?.stockDeposits===true;}
+  function realAvailableStock(variant){
+    const value=variant?.physical_available_stock;
+    return value!==null&&value!==undefined&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+  }
+  function stockDeliveryMarkup(variants,selected,color){
+    if(!stockDepositsEnabled())return '';
+    const relevant=selected?[selected]:variants.filter(v=>!color||v.color===color);
+    if(!relevant.length||relevant.some(v=>realAvailableStock(v)===null))return '';
+    const real=relevant.some(v=>realAvailableStock(v)>0),virtual=relevant.some(v=>realAvailableStock(v)===0);
+    const note=real&&virtual?'Entrega inmediata en las opciones con stock real. Las demás, listas en menos de 72 hs hábiles con una seña del 50%.':real?'Entrega inmediata.':'Lista en menos de 72 hs hábiles. Pedila con una seña del 50%.';
+    return '<div class="stock-note" style="text-align:center;font-size:.85em;line-height:1.4">'+escapeHtml(note)+'</div>';
+  }
+  // The server must use the same allocation and integer-cent rounding. No client-supplied price is trusted.
+  function calculateStockDepositPlan(items,base,moto,coupon){
+    if(items.some(item=>item.realAvailable===null||item.realAvailable===undefined||!Number.isSafeInteger(Number(item.realAvailable))||Number(item.realAvailable)<0))return null;
+    const amounts=items.map((item,i)=>Math.max(0,Math.round(base.lines?.[i]?.finalTotalCents??item.priceCents*item.qty)));
+    const initial=amounts.reduce((a,b)=>a+b,0);
+    const extra=Math.min(initial,Math.max(0,Math.round(Number(moto?.motoBandProductDiscountCents||0)+Number(coupon?.productDiscountCents||0))));
+    const allocations=amounts.map((value,i)=>({i,value:initial?Math.floor(extra*value/initial):0,remainder:initial?(extra*value)%initial:0}));
+    let left=extra-allocations.reduce((sum,x)=>sum+x.value,0);
+    for(const x of [...allocations].sort((a,b)=>b.remainder-a.remainder||a.i-b.i)){if(left>0&&x.value<amounts[x.i]){x.value++;left--;}}
+    const lines=items.map((item,i)=>{
+      const qty=Math.max(0,Math.trunc(Number(item.qty))),realQty=Math.min(qty,Number(item.realAvailable)),orderQty=qty-realQty,net=amounts[i]-allocations[i].value;
+      const ordered=qty?Math.round(net*orderQty/qty):0,deposit=Math.ceil(ordered/2),balance=ordered-deposit;
+      return {realQty,orderQty,totalCents:net,depositCents:deposit,balanceCents:balance,dueNowCents:net-balance};
+    });
+    const total=Math.max(0,Math.round(coupon?.totalCents??moto?.totalAfterMotoCents??base.totalCents??initial));
+    const balance=lines.reduce((sum,x)=>sum+x.balanceCents,0);
+    return {lines,hasOrder:lines.some(x=>x.orderQty>0),depositCents:lines.reduce((sum,x)=>sum+x.depositCents,0),balanceCents:balance,dueNowCents:Math.max(0,total-balance),totalCents:total};
+  }
+  function stockDepositPlan(base,moto,coupon){return stockDepositsEnabled()?calculateStockDepositPlan(state.cart,base,moto,coupon):null;}
+  function depositRowsMarkup(plan){
+    if(!plan?.hasOrder)return '';
+    return '<div class="total-row"><span>Seña de productos por encargo (50%)</span><strong>'+money(plan.depositCents)+'</strong></div><div class="total-row grand"><span>A abonar ahora</span><strong>'+money(plan.dueNowCents)+'</strong></div><div class="total-row"><span>Saldo al momento de la entrega</span><strong>'+money(plan.balanceCents)+'</strong></div>';
+  }
+  function depositLineMarkup(line){
+    if(!line)return '';
+    if(!line.orderQty)return '<small>Entrega inmediata</small>';
+    return '<small>'+(line.realQty?line.realQty+' inmediata(s) · ':'')+line.orderQty+' por encargo · menos de 72 hs hábiles</small><small>Seña: '+money(line.depositCents)+' · Saldo: '+money(line.balanceCents)+'</small>';
+  }
+  async function refreshCartPhysicalStock(){
+    if(!stockDepositsEnabled())return;
+    const ids=[...new Set(state.cart.map(item=>Number(item.productId)))];
+    const products=await Promise.all(ids.map(id=>requestProductDetails(id)));
+    for(const item of state.cart){
+      const variant=products.find(p=>Number(p.id)===Number(item.productId))?.variants?.find(v=>Number(v.id)===Number(item.variantId));
+      item.realAvailable=realAvailableStock(variant);
+      if(item.realAvailable===null)throw Error('No pudimos verificar el stock real. Volvé a intentar antes de pagar.');
+      if(item.qty>publicVariantStock(variant))throw Error('Cambió la disponibilidad de '+item.name+'. Revisá tu carrito.');
+    }
+    saveCart(false);
+  }
   function normalizePublicSize(value){const text=String(value||'').trim(),key=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return ['unico','unica','talle unico'].includes(key)?'Único':/^[a-z0-9]+$/i.test(text)?text.toUpperCase().replace(/^2XL$/,'XXL').replace(/^3XL$/,'XXXL'):text;}
   function publicSizeOrder(a,b){
     const order=['XXS','XS','S','M','L','XL','XXL','XXXL','4XL','5XL','6XL'],key=value=>String(value).trim().toUpperCase().replace(/^2XL$/,'XXL').replace(/^3XL$/,'XXXL'),rank=value=>{const index=order.indexOf(key(value));return index<0?100:index;};
@@ -1397,6 +1451,7 @@
           ${loading?'<div class="product-detail-status" role="status">Cargando opciones…</div>':detailError?`<div class="product-detail-status" role="alert">${escapeHtml(detailError)}<button type="button" class="btn btn-ghost" data-retry-product="${escapeHtml(p.id)}">Reintentar</button></div>`:''}
           ${attributeCells.length?`<div class="product-attribute-line" aria-label="Opciones del producto">${attributeCells.join('')}</div>`:''}
           ${guide?'<button type="button" class="product-size-guide-link" data-detail-size-guide>Ver guía de talles</button>':''}
+          ${!loading&&!detailError&&hasPrice?stockDeliveryMarkup(availableVariants,selected,state.selectedColor):''}
           ${productVerseMarkup(p)}
           <p class="detail-description">${escapeHtml(p.short_description || '')}</p>
           ${p.meaning_text ? `<p class="detail-description detail-meaning-plain">${escapeHtml(p.meaning_text)}</p>` : ''}
@@ -1449,12 +1504,13 @@
       units += quantity;
       if (existing) {
         existing.maxStock = publicVariantStock(variant);
+        existing.realAvailable = realAvailableStock(variant);
         existing.qty += quantity;
       } else {
         state.cart.push({
           productId:product.id, variantId:variant.id, name:product.name,
           color:variant.color, size:variant.size, priceCents:product.price_cents,
-          qty:quantity, maxStock:publicVariantStock(variant), image:firstProductImage(product)
+          qty:quantity, maxStock:publicVariantStock(variant), realAvailable:realAvailableStock(variant), image:firstProductImage(product)
         });
       }
     }
@@ -1490,7 +1546,7 @@
       return `<div class="product-size-choices">${rows.map(variant => {
         const label = usesSizes ? normalizePublicSize(variant.size) || 'Único' : cartVariantLabel(variant) || 'Único';
         return `<button type="button" class="option compact-option${picked.has(variant.id)?' active':''}" data-product-choice="${Number(variant.id)}"
-          aria-pressed="${picked.has(variant.id)}" ${canChoose(variant)?'':'disabled'}>${escapeHtml(label)}</button>`;
+          aria-pressed="${picked.has(variant.id)}" ${canChoose(variant)?'':'disabled'}>${escapeHtml(label)}${stockDepositsEnabled()&&realAvailableStock(variant)!==null&&canChoose(variant)?`<small style="display:block;font-size:.72em;font-weight:400">${realAvailableStock(variant)>=(quantity+(state.cart.find(x=>Number(x.variantId)===Number(variant.id))?.qty||0))?'Inmediata':'Por encargo'}</small>`:''}</button>`;
       }).join('')}</div>
       ${guide?'<button type="button" class="product-size-guide-link" data-product-choice="guide">Ver guía de talles</button>':''}
       ${canSelectCurve?'<button type="button" class="btn btn-ghost product-choose-curve" data-product-choice="curve">Elegir curva completa</button>':''}`;
@@ -1648,13 +1704,13 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     badge.textContent = count;
     badge.classList.toggle('hidden', count === 0);
     const items = qs('#cartItems');
-    const linePrices=cartPromotion(0).lines||[];
+    const base=cartPromotion(cartShippingAmount()),moto=applyMotoBandDiscount(base),plan=stockDepositPlan(base,moto,null),linePrices=cartPromotion(0).lines||[];
     if (!state.cart.length) {
       items.innerHTML = '<div class="empty-state"><strong>Tu carrito está vacío.</strong>Agregá un producto para comenzar.</div>';
     } else {
       items.innerHTML = state.cart.map((x,i) => `<div class="cart-item" data-cart-product="${Number(x.productId)}">
         ${state.storeProductsLoaded&&x.image ? `<img class="cart-thumb" src="${escapeHtml(x.image)}" alt="">` : '<div class="cart-thumb product-placeholder">S</div>'}
-        <div class="cart-meta"><strong>${escapeHtml(x.name)}</strong>${cartVariantLabel(x)?`<small>${escapeHtml(cartVariantLabel(x))}</small>`:''}<div class="qty"><button data-qty="-1" data-index="${i}">−</button><b>${x.qty}</b><button data-qty="1" data-index="${i}">+</button></div></div>
+        <div class="cart-meta"><strong>${escapeHtml(x.name)}</strong>${cartVariantLabel(x)?`<small>${escapeHtml(cartVariantLabel(x))}</small>`:''}${depositLineMarkup(plan?.lines[i])}<div class="qty"><button data-qty="-1" data-index="${i}">−</button><b>${x.qty}</b><button data-qty="1" data-index="${i}">+</button></div></div>
         <div class="cart-price15"><strong>${money(linePrices[i]?.finalUnitCents??x.priceCents)} <span>/ u</span></strong>${(linePrices[i]?.discountCents||0)>0?`<del>${money(x.priceCents)} / u</del>`:''}<small>Subtotal (${x.qty}): ${money(linePrices[i]?.finalTotalCents??x.priceCents*x.qty)}</small></div>
         <button class="cart-remove" data-remove="${i}" aria-label="Eliminar">×</button>
       </div>`).join('');
@@ -1686,6 +1742,8 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const label=qs('#cartTotalLabel');if(label)label.textContent=via?'Total de productos':shipping||pickup?'Total de la compra':'Total sin envío';
     const discountRow=qs('#cartPromotion');if(discountRow){const rows=[];if(basePromotion.totalDiscountCents)rows.push(`<span>${escapeHtml(basePromotion.label)}</span><strong>− ${money(basePromotion.totalDiscountCents)}</strong>`);if(p.motoBandDiscountCents)rows.push(`<span>${escapeHtml(p.motoBandDiscountLabel)}</span><strong>− ${money(p.motoBandDiscountCents)}</strong>`);discountRow.hidden=!rows.length;discountRow.innerHTML=rows.join('');}
     const address=qs('#cartShippingAddress');if(address)address.textContent=shipping?state.shipping.address||'':'';
+    let breakdown=qs('#cartStockDepositBreakdown');if(!breakdown&&total){breakdown=document.createElement('div');breakdown.id='cartStockDepositBreakdown';total.closest('.total-row')?.after(breakdown);}
+    if(breakdown)breakdown.innerHTML=depositRowsMarkup(stockDepositPlan(basePromotion,p,null));
   }
   function cartSubtotal() { return state.cart.reduce((sum, x) => sum + x.priceCents * x.qty, 0); }
   function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
@@ -1694,8 +1752,9 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function openModal(sel) { qs(sel).classList.add('open'); qs('#modalBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
   function closeModal(sel) { qs(sel).classList.remove('open'); if(sel==='#customOrderModal') releaseCustomFilePreviews(); if(sel==='#productModal'){closeProductChoice();state.selectedProduct=null;state.selectedColor=null;state.selectedVariantId=null;clearProductPath();} if (!qsa('.modal.open').length) { qs('#modalBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); } }
 
-  function startCheckout() {
+  async function startCheckout() {
     if (!state.cart.length) return;
+    if(stockDepositsEnabled()){try{await refreshCartPhysicalStock();}catch(error){toast(error.message,'error');return;}}
     closeCart();
     state.checkoutQuoteOnly = false;
     state.checkoutStep = 1;
@@ -2500,6 +2559,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     const basePromotion=cartPromotion(shippingBase),promotion=applyMotoBandDiscount(basePromotion);
     const discount=state.coupon?.totalDiscountCents||0;
     const total=state.coupon?.totalCents ?? promotion.totalAfterMotoCents;
+    const plan=stockDepositPlan(basePromotion,promotion,state.coupon);
     qs('#checkoutContent').innerHTML = `
       <h2>Revisá tu compra</h2><div class="checkout-sub">Antes de pagar, confirmá que esté todo correcto.</div>
       <div class="summary-list">${state.cart.map(x=>`<div class="summary-item"><div><strong>${escapeHtml(x.name)}</strong><br><small>${cartVariantLabel(x)?`${escapeHtml(cartVariantLabel(x))} · `:''}x${x.qty}</small></div><strong>${money(x.priceCents*x.qty)}</strong></div>`).join('')}</div>
@@ -2520,12 +2580,13 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         ${promotion.motoBandDiscountCents?`<div class="total-row discount-row"><span>${escapeHtml(promotion.motoBandDiscountLabel)}</span><strong>− ${money(promotion.motoBandDiscountCents)}</strong></div>`:''}
         ${discount?`<div class="total-row discount-row"><span>Descuento · ${escapeHtml(state.coupon.code)}</span><strong>− ${money(discount)}</strong></div>`:''}
         <div class="total-row grand"><span>${state.shipping.method==='via_cargo'?'Total de productos':'Total'}</span><strong>${money(total)}</strong></div>
+        ${depositRowsMarkup(plan)}
       </div>
       <div class="notice" style="margin-top:14px"><strong>${shippingMethodLabel()}</strong><br>${state.shipping.method==='moto' ? `${escapeHtml(state.shipping.address || '')}<br>${state.shipping.distanceKm} km<br>Horarios de envíos entre las 8 am y las 23 hs con una demora de entre ${state.config?.shipping?.moto?.minHours || 1} y ${state.config?.shipping?.moto?.maxHours || 4} horas sujeto a disponibilidad` : state.shipping.method==='correo' ? `${escapeHtml(state.shipping.correo?.deliveryType==='agency'?`Sucursal: ${state.shipping.correo?.agencyName||state.shipping.correo?.agencyId||''}`:(state.shipping.address||''))}${state.config?.shipping?.correo?.testMode?'<br><small>Integración PAQ.AR en entorno TEST · tarifa provisoria de prueba.</small>':''}` : ''}</div>
       ${state.shipping.method==='via_cargo'?`<div class="notice">${escapeHtml(state.shipping.viaCargo?.destination||'')} · ${state.shipping.viaCargo?.deliveryType==='home'?'A domicilio':'A agencia'}${state.shipping.viaCargo?.agency?` · ${escapeHtml(state.shipping.viaCargo.agency)}`:''}<br>El costo del envío no está incluido en este pago. Lo coordinamos por WhatsApp.</div>`:''}
       ${state.shipping.method==='moto' ? `<a class="btn btn-ghost full" style="margin-top:10px" target="_blank" rel="noopener" href="${motoWhatsappUrl()}">Consultar demora por WhatsApp</a>` : ''}
       ${state.auth.user && state.shipping.method==='moto' ? `<label class="account-check save-address-check"><input type="checkbox" id="saveCheckoutAddress"> Guardar esta dirección en Mi cuenta</label>` : ''}
-      <div class="checkout-actions"><button class="btn btn-ghost" id="backShippingBtn">Atrás</button><button class="btn btn-primary" id="payBtn">${state.config?.mercadopago?.enabled ? 'Pagar con Mercado Pago' : 'Crear pedido'}</button></div>
+      <div class="checkout-actions"><button class="btn btn-ghost" id="backShippingBtn">Atrás</button><button class="btn btn-primary" id="payBtn">${state.config?.mercadopago?.enabled ? (plan?.hasOrder?'Abonar '+money(plan.dueNowCents):'Pagar con Mercado Pago') : 'Crear pedido'}</button></div>
       ${!state.config?.mercadopago?.enabled ? '<div class="stock-note" style="text-align:right">Mercado Pago quedará activo apenas soporte habilite la visualización de las credenciales.</div>' : ''}`;
   }
 
@@ -2543,6 +2604,12 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     try {
       const orderHeaders=new Headers();const customerToken=await currentIdToken().catch(()=> '');if(customerToken)orderHeaders.set('Authorization',`Bearer ${customerToken}`);
       const order = await api('/api/orders', { method:'POST', headers:orderHeaders, body:JSON.stringify({ customer:state.customer, items:state.cart.map(x=>({variantId:x.variantId,quantity:x.qty})), shipping:{...state.shipping,clientLocation:{address:state.deliveryAddress?.formattedAddress||state.shipping.address||'',locality:state.deliveryAddress?.locality||'',province:state.deliveryAddress?.provinceName||''}}, couponCode:state.coupon?.code||'' }) });
+      if(stockDepositsEnabled()){
+        const plan=stockDepositPlan(cartPromotion(state.shipping.costCents),applyMotoBandDiscount(cartPromotion(state.shipping.costCents)),state.coupon);
+        if(!plan||order.order.amount_due_now_cents===undefined||order.order.balance_due_cents===undefined||Number(order.order.amount_due_now_cents)!==plan.dueNowCents||Number(order.order.balance_due_cents)!==plan.balanceCents){
+          await releaseOwnPendingReservation();await refreshCartPhysicalStock().catch(()=>{});renderCheckoutSummary();throw Error('Cambió el importe o la disponibilidad. Revisá el pedido antes de pagar.');
+        }
+      }
       state.order = order.order;
       state.pendingCheckout = { id:order.order.id, code:order.order.code, at:Date.now() };
       localStorage.setItem('salmos_pending_checkout', JSON.stringify(state.pendingCheckout));
