@@ -751,8 +751,13 @@
     const ids=side?(editor?.homeDrafts.get(side.id)||saved[side.id]||[]):
       (editor?.drafts.get(scope)||(scope==='all'?[]:saved[`collection:${scope}`]||[]));
     const ranks=new Map(ids.map((id,index)=>[Number(id),index]));
+    // A saved manual order is authoritative. Unordered collections start grouped by product category.
+    const categoryKey=p=>String(p.category_slug||p.category_name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+    const categoryRank=p=>{const key=categoryKey(p),groups=[/remera|camiseta|shirt/,/chomba|polo/,/buzo|hoodie/,/gorra|cap/,/taza|vaso|mug|glass/,/termo/,/agenda/,/cuaderno/,/album|figurita/,/libro|actividades/];const index=groups.findIndex(re=>re.test(key));return index<0?groups.length:index;};
+    const groupUnordered=scope!=='all'&&!side;
     return [...items].sort((a,b)=>
       (ranks.get(Number(a.id))??1e9)-(ranks.get(Number(b.id))??1e9)||
+      (groupUnordered?(categoryRank(a)-categoryRank(b)||categoryKey(a).localeCompare(categoryKey(b),'es')):0)||
       Number(a.display_order??999999)-Number(b.display_order??999999));
   }
 
