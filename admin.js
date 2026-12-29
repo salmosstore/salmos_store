@@ -1531,10 +1531,42 @@
       if(document.activeElement!==input)input.value=String(draft?.[kind]?.value??saved[kind]);
     }
   }
-  function saveStockLevels(id){
+  let stockSaleOpening=false;
+  async function offerStockExitSale(id,draft){
+    const change=draft.physical;
+    if(!change||change.value!==0||change.expected<=0)return false;
+    if(stockSaleOpening||qs('#movementDialog')?.open)return true;
+    const row=state.stockItems.find(item=>Number(item.id)===id);
+    if(!row)return false;
+    const product=state.products.find(p=>Number(p.id)===Number(row.product_id));
+    const label=[product?.name||row.product_name||'Producto',row.color,row.size].filter(Boolean).join(' · ');
+    if(!confirm('El stock real de '+label+' baja de '+change.expected+' a 0. ¿Registrar la salida de '+change.expected+' unidad(es) como venta?\n\nAceptar: abrir venta. Cancelar: guardar el ajuste de stock sin venta.'))return false;
+    stockSaleOpening=true;
+    // Do not persist the reduction: the existing sale transaction owns the stock deduction.
+    delete draft.physical;
+    if(state.stockLevelDrafts[id])delete state.stockLevelDrafts[id].physical;
+    if(!Object.keys(draft).length){delete state.pendingStockLevels[id];delete state.stockLevelDrafts[id];}
+    for(const input of qsa(`[data-stock-level-row="${id}"] [data-stock-level="physical"]`))input.value=String(stockLevelValue(row,'physical'));
+    persistPendingStockLevels();
+    try{
+      await openManualSale();
+      const current=state.saleVariants.find(v=>Number(v.id)===id);
+      if(!current||Number(current.stock)!==change.expected){qs('#movementDialog').close();throw Error('El stock real cambió. Revisalo antes de registrar la venta.');}
+      state.movementSaleItems=[{variantId:id,quantity:change.expected,unitPriceCents:Number(current.price_cents??product?.price_cents)||0}];
+      state.manualSaleProductId=Number(row.product_id);
+      state.stockExitSale=true;
+      qs('#movementDialog').addEventListener('close',()=>{state.stockExitSale=false;queueStockSave();},{once:true});
+      renderMovementSales();
+    }catch(error){toast(error.message,'error');queueStockSave();}finally{stockSaleOpening=false;}
+    return true;
+  }
+  async function saveStockLevels(id){
     if(stockLevelWrites.has(id))return stockLevelWrites.get(id);
     const draft=state.pendingStockLevels?.[id];
     if(!draft||stockSaveErrors.has(id))return Promise.resolve();
+    if(await offerStockExitSale(id,draft))return;
+    if(stockLevelWrites.has(id))return stockLevelWrites.get(id);
+    if(state.pendingStockLevels?.[id]!==draft||!Object.keys(draft).length)return;
     const changes={...draft},body={};
     for(const [kind,change] of Object.entries(changes)){
       body[kind]=change.value;
@@ -9020,7 +9052,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(e.target.id==='newMovementBtn'){setMovementReadOnly(false);qs('#movementExistingAttachments').innerHTML='';await ensureAdminOptionSettings();state.editingMovementId=null;state.movementOriginalOccurredAt=null;const f=qs('#movementForm');f.reset();f.elements.date.value=today();f.elements.time.value=adminTimeFormatter.format(new Date()).slice(0,5);loadMovementPayment();await loadMovementSale();renderFinanceReasonSelector('');qs('#movementDialogTitle').textContent='Nuevo ingreso / egreso';qs('#movementDialog').showModal();return}
       const editOrder=e.target.closest('[data-edit-ledger-order]');if(editOrder){try{await editLedgerOrder(Number(editOrder.dataset.editLedgerOrder));}catch(error){toast(error.message,'error');}return;}
       if(e.target.id==='saveLedgerOrderBtn'){try{e.target.disabled=true;await api(`/api/admin/orders/${state.editingLedgerOrder.id}`,{method:'PUT',body:JSON.stringify(ledgerOrderEditPayload())});qs('#ledgerOrderEditDialog').close();toast('Registro actualizado','success');if(state.view==='dashboard')await renderDashboard();else if(state.dashboardShippingLedger)await openDashboardLedger('shipping');else if(['expenses','sales'].includes(state.view))await renderExpenses();else await renderOrders();}catch(error){toast(error.message,'error');}finally{e.target.disabled=false;}return;}
-      if(e.target.id==='saveMovementBtn'){e.preventDefault();if(state.movementReadOnly)return;const form=qs('#movementForm'),f=new FormData(form);try{e.target.disabled=true;const payload=movementPayload();const editingId=state.editingMovementId,saved=await api(editingId?`/api/admin/finance/${editingId}`:'/api/admin/finance',{method:editingId?'PUT':'POST',body:JSON.stringify(payload)}),id=saved?.item?.id||editingId,files=[...(form.elements.attachments?.files||[])];state.editingMovementId=id;await rememberFinanceReason(payload.category);if(id&&files.length){const up=new FormData();files.forEach(file=>up.append('files',file));await api(`/api/admin/finance/${id}/attachments`,{method:'POST',body:up});}if(state.purchaseFundingBridge&&id){await linkCreatedPurchaseCredit(id);state.editingMovementId=null;qs('#movementDialog').close();toast('Crédito guardado y seleccionado para esta compra','success');return;}state.editingMovementId=null;qs('#movementDialog').close();
+      if(e.target.id==='saveMovementBtn'){e.preventDefault();if(state.movementReadOnly)return;const form=qs('#movementForm'),f=new FormData(form);try{e.target.disabled=true;const payload=movementPayload();const fromStock=Boolean(state.stockExitSale);const editingId=state.editingMovementId,saved=await api(editingId?`/api/admin/finance/${editingId}`:'/api/admin/finance',{method:editingId?'PUT':'POST',body:JSON.stringify(payload)}),id=saved?.item?.id||editingId,files=[...(form.elements.attachments?.files||[])];state.editingMovementId=id;await rememberFinanceReason(payload.category);if(id&&files.length){const up=new FormData();files.forEach(file=>up.append('files',file));await api(`/api/admin/finance/${id}/attachments`,{method:'POST',body:up});}if(state.purchaseFundingBridge&&id){await linkCreatedPurchaseCredit(id);state.editingMovementId=null;qs('#movementDialog').close();toast('Crédito guardado y seleccionado para esta compra','success');return;}state.editingMovementId=null;qs('#movementDialog').close();
         if(payload.payment_method==='gift'){
           const range=reportRangeDates(),occurred=Date.parse(payload.occurred_at);
           if(occurred<Date.parse(range.from)||occurred>Date.parse(range.to)){
@@ -9028,7 +9060,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
           }
           toast('Regalo guardado en Caja → Egresos','success');
         }else toast(editingId?'Movimiento actualizado':'Movimiento guardado','success');
-        await renderExpenses()}catch(err){toast(err.message,'error')}finally{e.target.disabled=false}return}
+        if(fromStock){await renderProducts();refreshProductStockDialog();}else await renderExpenses()}catch(err){toast(err.message,'error')}finally{e.target.disabled=false}return}
       const editReviewedMovement=e.target.closest('[data-edit-reviewed-movement]');if(editReviewedMovement){const id=Number(editReviewedMovement.dataset.editReviewedMovement),m=state.financeMovements.find(x=>Number(x.id)===id);qs('#movementReviewDialog').close();if(m?.source_kind==='purchase')await openSourcePurchase(m.source_id);else await openMovementDialog(id,false);return;}
       const openMovement=e.target.closest('[data-open-movement],[data-edit-movement]');if(openMovement){try{if(openMovement.dataset.openMovement)await openMovementReview(Number(openMovement.dataset.openMovement));else await openMovementDialog(Number(openMovement.dataset.editMovement),false)}catch(err){toast(err.message,'error')}return;}
       if(e.target.id==='editViewedMovementBtn'){const m=(state.financeMovements||[]).find(x=>Number(x.id)===Number(state.viewingMovementId));if(m){if(m.source_kind==='purchase'){qs('#movementDialog').close();await openSourcePurchase(m.source_id);}else setMovementReadOnly(false);}return;}
