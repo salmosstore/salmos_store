@@ -1264,7 +1264,7 @@
     return (p.variants || []).find(v => v.active!==0&&(!color || v.color === color) && publicVariantStock(v) > 0) || null;
   }
 
-  function publicVariantStock(variant){return Math.max(0,Number(variant?.virtual_stock??variant?.available_stock)||0);}
+  function publicVariantStock(variant){return Math.max(0,Number(variant?.available_stock??variant?.virtual_stock)||0);}
   // Enabled only by the payment server once partial-payment support is deployed.
   function stockDepositsEnabled(){return state.config?.stockDeposits===true;}
   function realAvailableStock(variant){
@@ -1273,11 +1273,14 @@
   }
   function stockDeliveryMarkup(variants,selected,color){
     if(!stockDepositsEnabled())return '';
-    const relevant=selected?[selected]:variants.filter(v=>!color||v.color===color);
+    const relevant=variants.filter(v=>!color||v.color===color);
     if(!relevant.length||relevant.some(v=>realAvailableStock(v)===null))return '';
-    const real=relevant.some(v=>realAvailableStock(v)>0),virtual=relevant.some(v=>realAvailableStock(v)===0);
-    const note=real&&virtual?'Entrega inmediata en las opciones con stock real. Las demás, listas en menos de 72 hs hábiles con una seña del 50%.':real?'Entrega inmediata.':'Lista en menos de 72 hs hábiles. Pedila con una seña del 50%.';
-    return '<div class="stock-note" style="text-align:center;font-size:.85em;line-height:1.4">'+escapeHtml(note)+'</div>';
+    const real=relevant.filter(v=>realAvailableStock(v)>0);
+    const sizes=[...new Set(real.map(v=>normalizePublicSize(v.size)).filter(v=>v&&v!=='Único'))].sort(publicSizeOrder);
+    const sized=productUsesSizes(state.selectedProduct||{});
+    const ready=real.length?(sized&&sizes.length?'Disponible en '+(sizes.length===1?'talle ':'talles ')+sizes.join(', ')+' · Entrega inmediata.':'Entrega inmediata.'):'';
+    const order=sized?(real.length?'En caso de necesitar otro talle, ¡hacé tu pedido! Lo tendremos listo en menos de 72 hs hábiles con una seña del 50%.':'¡Hacé tu pedido! Lo tendremos listo en menos de 72 hs hábiles con una seña del 50%.'):real.length?'':'Lista en menos de 72 hs hábiles. Pedila con una seña del 50%.';
+    return '<div class="stock-note" style="text-align:center;font-size:.85em;line-height:1.45">'+(ready?'<strong>'+escapeHtml(ready)+'</strong>':'')+(order?'<div>'+escapeHtml(order)+'</div>':'')+'</div>';
   }
   // The server must use the same allocation and integer-cent rounding. No client-supplied price is trusted.
   function calculateStockDepositPlan(items,base,moto,coupon){
@@ -1455,6 +1458,7 @@
           ${productVerseMarkup(p)}
           <p class="detail-description">${escapeHtml(p.short_description || '')}</p>
           ${p.meaning_text ? `<p class="detail-description detail-meaning-plain">${escapeHtml(p.meaning_text)}</p>` : ''}
+          ${!loading&&!detailError?`<div class="stock-note" style="text-align:center;font-size:.85em;line-height:1.45;margin-top:10px">${usesSizes?'¡Podés pedir la estampa que quieras en el corte y color que quieras! La preparamos para vos.':'¡Podés pedir el diseño y color que quieras! Lo preparamos para vos.'}<div><button type="button" class="btn btn-ghost" data-customize-detail style="margin-top:5px">También personalizamos</button></div></div>`:''}
           ${hasPrice&&!availableVariants.some(v=>!state.selectedColor||v.color===state.selectedColor)&&!loading&&!detailError?'<div class="stock-note" style="text-align:center"><strong>Sin stock disponible por el momento.</strong></div>':''}
         </div>
       </div>
@@ -1746,7 +1750,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(breakdown)breakdown.innerHTML=depositRowsMarkup(stockDepositPlan(basePromotion,p,null));
   }
   function cartSubtotal() { return state.cart.reduce((sum, x) => sum + x.priceCents * x.qty, 0); }
-  function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
+  function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); if(stockDepositsEnabled())refreshCartPhysicalStock().catch(error=>toast(error.message,'error')); }
   function closeCart() { qs('#cartDrawer').classList.remove('open'); qs('#drawerBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); }
 
   function openModal(sel) { qs(sel).classList.add('open'); qs('#modalBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
@@ -2704,6 +2708,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       if(e.target.id==='confirmTypedAddressBtn'){try{e.target.disabled=true;e.target.textContent='Ubicando...';await confirmTypedAddress(qs('#streetAddressInput')?.value||'')}catch(err){toast(err.message,'error')}finally{e.target.disabled=false;e.target.textContent='Usar dirección'}return;}
       if(e.target.closest('[data-close-image-viewer]') || (e.target.id==='productImageViewer' && e.target.classList.contains('open'))){closeProductImageViewer();return;}
       const detailImage=e.target.closest('.detail-main-image');if(detailImage){openProductImageViewer(detailImage.currentSrc||detailImage.src,detailImage.alt||state.selectedProduct?.name||'SALMOS',Boolean(detailImage.closest('.detail-gallery-scroll[data-photo-background="none"]')));return;}
+      if(e.target.closest('[data-customize-detail]')){const product=state.selectedProduct;if(product){closeModal('#productModal');openCustomOrder('clothing',product);}return;}
       if(e.target.closest('[data-share-product]')){await shareSelectedProduct();return;}
       const cardMedia=e.target.closest('[data-card-media-step]');if(cardMedia){e.preventDefault();e.stopPropagation();cycleProductCardMedia(cardMedia);return;}
       const detailMedia=e.target.closest('[data-detail-media-step],[data-detail-media-index]');if(detailMedia){
@@ -2828,6 +2833,46 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     qs('#pwaInstallBtn')?.addEventListener('click',async()=>{if(!deferredInstallPrompt){toast('Usá la opción “Instalar aplicación” de tu navegador.');return;}deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;qs('#pwaInstallBtn')?.classList.add('hidden')});
   }
 
+  function customFamily(value){
+    const key=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    if(/shirt|remera|camiseta/.test(key))return 'shirt';
+    if(/chomba|polo/.test(key))return 'chomba';
+    if(/hoodie|buzo/.test(key))return 'hoodie';
+    if(/gorra|cap/.test(key))return 'cap';
+    if(/taza|mug/.test(key))return 'mug';
+    if(/vaso|glass/.test(key))return 'glass';
+    if(/termo|thermos/.test(key))return 'thermos';
+    if(/bolso|bag/.test(key))return 'bag';
+    if(/libro|cuaderno|agenda|album|figurita|colorear|actividades/.test(key))return 'book';
+    return key.replace(/s$/,'').trim();
+  }
+  function customDesignMatches(form,items){
+    if(form.elements.kind.value!=='clothing')return items;
+    const type=customProductTypes().find(t=>t.code===form.elements.subtype?.value),family=customFamily(type?.code||type?.label);
+    return items.filter(d=>customFamily(d.category_name)===family);
+  }
+  function customColorKey(value){return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();}
+  function customColorCss(value){
+    const key=customColorKey(value);
+    if(/^#[0-9a-f]{3,8}$/i.test(key))return key;
+    const map={'negro':'#171717','negra':'#171717','black':'#171717','blanco':'#ffffff','blanca':'#ffffff','white':'#ffffff','gris':'#9a9a9a','gris melange':'#b0b0b0','gris claro':'#cfd2d5','gris oscuro':'#555555','azul':'#2d55a0','azul marino':'#172c4d','celeste':'#8bc5e8','rosa':'#e68bb2','rosa bebe':'#f4c8d9','rosado':'#e68bb2','rojo':'#bd202c','bordo':'#70263c','verde':'#338653','verde militar':'#596347','verde agua':'#77bfac','amarillo':'#e9cb52','naranja':'#e78a39','marron':'#704b35','beige':'#d8bd99','crema':'#f3e6d2','crudo':'#f3e6d2','natural':'#f3e6d2','arena':'#d2b48c','lila':'#b59ada','violeta':'#73529d'};
+    return map[key]||'#d5d5d5';
+  }
+  function paintCustomColors(form,items=[]){
+    const host=qs('[data-custom-color-options]',form);if(!host)return;
+    const selected=selectedSalmosDesigns(form),ids=new Set(selected.map(d=>Number(d.id)));
+    const chosen=ids.size?items.filter(d=>ids.has(Number(d.id))):items;
+    const colors=new Map();
+    for(const d of chosen)for(const value of d.colors||[]){if(value)colors.set(customColorKey(value),value);}
+    const family=customFamily(form.elements.subtype?.value);
+    if(['shirt','chomba','hoodie'].includes(family)&&!colors.has('negro')&&!colors.has('negra'))colors.set('negro','Negro');
+    const options=[...colors.values()].sort((a,b)=>Number(!/^negr[oa]$/i.test(a))-Number(!/^negr[oa]$/i.test(b))||a.localeCompare(b,'es'));
+    const input=form.elements.customColor,previous=input.value,current=options.find(c=>customColorKey(c)===customColorKey(previous))||options[0]||'';
+    input.value=current;
+    const circle=c=>'<span aria-hidden="true" style="display:inline-block;width:23px;height:23px;border-radius:50%;background:'+customColorCss(c)+';border:1px solid #999;flex:none"></span>';
+    host.innerHTML=options.length?'<details style="position:relative"><summary style="display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none">'+circle(current)+'<span>'+escapeHtml(current)+'</span><span style="margin-left:auto">⌄</span></summary><div style="display:flex;flex-wrap:wrap;gap:8px;padding:9px 0">'+options.map(c=>'<button type="button" class="btn btn-ghost" data-custom-color="'+escapeHtml(c)+'" title="'+escapeHtml(c)+'" aria-pressed="'+(c===current)+'" style="padding:4px;display:inline-flex;align-items:center;gap:5px">'+circle(c)+'<small>'+escapeHtml(c)+'</small></button>').join('')+'</div></details>':'<small>Indicá el color deseado en Aclaraciones.</small>';
+    host.onclick=e=>{const b=e.target.closest('[data-custom-color]');if(!b)return;input.value=b.dataset.customColor;paintCustomColors(form,items);};
+  }
   async function loadSalmosDesignCatalog(){
     if(state.designCatalogLoaded)return state.designCatalog;
     if(state.designCatalogPromise)return state.designCatalogPromise;
@@ -2864,20 +2909,23 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   }
   async function refreshSalmosDesignPicker(form){
     const box=qs('#salmosDesignPicker',form);if(!box)return;
-    const source=form.elements.designSource?.value||'personalizado';
+    const source=form.elements.designSource?.value||'personalizado',request=(form._designRequest||0)+1;form._designRequest=request;
     box.classList.toggle('hidden',source!=='salmos');
-    if(source!=='salmos')return;
+    if(source!=='salmos'){if(form.elements.kind.value==='clothing'){try{const all=await loadSalmosDesignCatalog();if(form._designRequest===request&&form.isConnected)paintCustomColors(form,customDesignMatches(form,all));}catch{}}return;}
     const previous=new Set(qsa('[name="selectedDesignIds"]:checked',form).map(x=>Number(x.value)));
     const initialId=Number(form.elements.productId?.value)||0;
     box.innerHTML='<div class="salmos-design-loading">Cargando diseños SALMOS…</div>';
     try{
-      const items=await loadSalmosDesignCatalog();
+      const all=await loadSalmosDesignCatalog();if(form._designRequest!==request||!form.isConnected||box!==qs('#salmosDesignPicker',form))return;
+      const items=customDesignMatches(form,all);
+      if(form.elements.kind.value==='clothing')paintCustomColors(form,items);
       if(!items.length){box.innerHTML='<div class="notice">Todavía no hay diseños publicados para elegir.</div>';return;}
       box.innerHTML=`<div class="salmos-design-picker-head"><strong>Elegí diseño SALMOS</strong><small>Podés marcar uno o varios.</small></div><div class="salmos-design-grid">${items.map(d=>{const checked=previous.has(Number(d.id))||(!previous.size&&initialId===Number(d.id));return `<label class="salmos-design-card ${checked?'selected':''}"><input type="checkbox" name="selectedDesignIds" value="${Number(d.id)}" ${checked?'checked':''}><span class="salmos-design-thumb">${d.primary_image_url?`<img src="${escapeHtml(d.primary_image_url)}" alt="${escapeHtml(d.name)}" loading="lazy">`:'<span>SALMOS</span>'}</span><span class="salmos-design-name">${escapeHtml(d.name)}</span></label>`}).join('')}</div>`;
       if(form.elements.kind?.value==='dtf'&&['same','same_sizes'].includes(form.elements.designMode?.value||'same')){
         const checked=qsa('[name="selectedDesignIds"]:checked',form);checked.slice(1).forEach(x=>x.checked=false);
       }
       updateDesignPickerCards(form);
+      if(form.elements.kind.value==='clothing')paintCustomColors(form,items);
       syncDtfRowsFromSelectedDesigns(form);
       if(form.elements.kind?.value==='dtf')updateDtfEstimate(form);
     }catch(err){box.innerHTML=`<div class="notice">No pudimos cargar los diseños. ${escapeHtml(err.message||'')}</div>`;}
@@ -2885,7 +2933,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   function bindDesignPicker(form){
     if(form.dataset.designPickerBound==='1')return;form.dataset.designPickerBound='1';
     form.addEventListener('change',e=>{
-      if(e.target.name==='designSource'){refreshSalmosDesignPicker(form);return;}
+      if(e.target.name==='designSource'||(e.target.name==='subtype'&&form.elements.kind.value==='clothing')){refreshSalmosDesignPicker(form);return;}
       if(e.target.name==='designMode'){
         if(['same','same_sizes'].includes(form.elements.designMode?.value||'same')){
           const checked=qsa('[name="selectedDesignIds"]:checked',form);checked.slice(1).forEach(x=>x.checked=false);
@@ -2894,7 +2942,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
       }
       if(e.target.name==='selectedDesignIds'){
         if(form.elements.kind?.value==='dtf'&&['same','same_sizes'].includes(form.elements.designMode?.value||'same')&&e.target.checked){qsa('[name="selectedDesignIds"]',form).forEach(x=>{if(x!==e.target)x.checked=false;});}
-        updateDesignPickerCards(form);syncDtfRowsFromSelectedDesigns(form);if(form.elements.kind?.value==='dtf')updateDtfEstimate(form);
+        updateDesignPickerCards(form);syncDtfRowsFromSelectedDesigns(form);if(form.elements.kind?.value==='dtf')updateDtfEstimate(form);else paintCustomColors(form,customDesignMatches(form,state.designCatalog||[]));
       }
     });
   }
@@ -3024,8 +3072,9 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         <div class="custom-order-section-title">PRODUCTOS por pedido</div>
         <div class="field"><label>Producto</label><select class="select" name="subtype">${customProductTypes().map(t=>`<option value="${escapeHtml(t.code)}" ${t.code===customProductTypeFor(product)?.code?'selected':''}>${escapeHtml(t.label)}</option>`).join('')}</select></div>
         <div class="field"><label>Terminación</label><select class="select" name="finish"><option value="estampada">Estampada</option><option value="lisa">Lisa</option></select></div>
-        <div class="field"><label>Diseño</label><select class="select" name="designSource"><option value="salmos" ${productName?'selected':''}>Diseño SALMOS</option><option value="personalizado" ${productName?'':'selected'}>Diseño personalizado</option></select></div>
+        <div class="field"><label>Diseño</label><select class="select" name="designSource"><option value="salmos" selected>Diseño SALMOS</option><option value="personalizado">Diseño personalizado</option></select></div>
         <div class="field"><label>Cantidad</label><input class="input" type="number" name="quantity" min="1" value="1"></div>
+        <div class="field full"><label>Color del producto</label><input type="hidden" name="customColor" value="Negro"><div data-custom-color-options><span style="display:inline-flex;align-items:center;gap:8px"><span style="width:23px;height:23px;border-radius:50%;background:#171717"></span> Negro · Cargando colores…</span></div></div>
         <div class="custom-dtf-estimate field full" id="customProductEstimate" aria-live="polite"></div><div class="field full salmos-design-picker hidden" id="salmosDesignPicker"></div>
         ${customAttachmentInput('image/*,application/pdf,.psd,.ai,.eps,.svg','Podés adjuntar referencias. Guardamos el original sin recomprimir.')}`;
       return;
@@ -3146,7 +3195,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     try{
       btn.disabled=true;btn.textContent='Preparando pedido...';
       if(kind==='dtf'&&fileMode==='ready'&&files.length){const res=await validateReadyDtfFiles(files,subtype,fd.get('dtfMaterial'));const bad=res.find(x=>!x.ok);if(bad)throw new Error(`Revisá el archivo: ${bad.text}`);}
-      const notes=[fd.get('finish')?`Terminación: ${fd.get('finish')}`:'',fd.get('notes')||''].filter(Boolean).join('\n');
+      const notes=[fd.get('finish')?`Terminación: ${fd.get('finish')}`:'',kind==='clothing'&&fd.get('customColor')?`Color: ${fd.get('customColor')}`:'',fd.get('notes')||''].filter(Boolean).join('\n');
       const designSource=fd.get('designSource')||'personalizado';
       const selectedDesigns=designSource==='salmos'?selectedSalmosDesigns(form):[];
       if(designSource==='salmos'&&!selectedDesigns.length)throw new Error('Elegí al menos un diseño SALMOS.');
@@ -3169,7 +3218,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
         subtype==='sheet'?`Metros solicitados: ${requestedSheets} · estimados: ${Number(order.estimatedSheets)||estimated?.estimatedSheets||requestedSheets}`:''
       ].filter(Boolean):[];
       const selectedSummary=selectedDesigns.length?`Diseño(s) SALMOS: ${selectedDesigns.map(d=>d.name).join(' · ')}`:(fd.get('productName')?`Diseño: ${fd.get('productName')}`:'');
-      const summary=[`Hola SALMOS, envié el pedido ${order.code}.`,...dtfDetail,kind==='clothing'?`Producto: ${customProductTypes().find(t=>t.code===subtype)?.label||subtype}`:'',selectedSummary,`Cantidad total: ${quantity}`,total?`Total estimado: ${money(total)} · Seña 50%: ${money(deposit)}`:(known?`Costo de configuración ya determinado: ${money(known)}. Falta confirmar el total.`:`La seña será del 50% del total confirmado.`),kind==='dtf'&&subtype==='sheet'?'La cantidad final de metros queda sujeta al acomodo de los diseños.':''].filter(Boolean).join('\n');
+      const summary=[`Hola SALMOS, envié el pedido ${order.code}.`,...dtfDetail,kind==='clothing'?`Producto: ${customProductTypes().find(t=>t.code===subtype)?.label||subtype}`:'',selectedSummary,kind==='clothing'&&fd.get('customColor')?`Color: ${fd.get('customColor')}`:'',`Cantidad total: ${quantity}`,total?`Total estimado: ${money(total)} · Seña 50%: ${money(deposit)}`:(known?`Costo de configuración ya determinado: ${money(known)}. Falta confirmar el total.`:`La seña será del 50% del total confirmado.`),kind==='dtf'&&subtype==='sheet'?'La cantidad final de metros queda sujeta al acomodo de los diseños.':''].filter(Boolean).join('\n');
       releaseCustomFilePreviews();
       qs('#customOrderContent').innerHTML=`<div class="custom-order-result"><div class="eyebrow">Solicitud recibida</div><h2>Tu pedido quedó registrado</h2><div class="code">${escapeHtml(order.code)}</div><p>Guardamos los archivos originales. ${deposit?`Seña estimada: <strong>${money(deposit)}</strong>. El total se confirma antes de producir.`:''} Ahora podés enviarnos el resumen por WhatsApp para acordar los detalles finales.</p><a class="btn btn-whatsapp" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(whatsapp)}?text=${encodeURIComponent(summary)}">Continuar por WhatsApp</a><button class="btn btn-ghost" type="button" id="finishCustomOrderBtn">Cerrar</button></div>`;
     }catch(err){toast(err.message,'error');btn.disabled=false;btn.textContent='Enviar solicitud';}
