@@ -204,7 +204,32 @@
     if(!bounds)return;const width=host.clientWidth,height=host.clientHeight,scale=Math.min(width*.93/(bounds.width*img.naturalWidth),height*.93/(bounds.height*img.naturalHeight));if(!(scale>0))return;
     Object.assign(img.style,{width:img.naturalWidth*scale+'px',height:img.naturalHeight*scale+'px',left:(width/2-(bounds.left+bounds.width/2)*img.naturalWidth*scale)+'px',top:(height/2-(bounds.top+bounds.height/2)*img.naturalHeight*scale)+'px',right:'auto',bottom:'auto',maxWidth:'none',maxHeight:'none',padding:'0',objectFit:'contain'});
   }
-  function fitHomeObjectPreviews(){document.querySelectorAll('[data-home-object-preview]').forEach(fitHomeObjectPreview);}
+  const modelPreviewBounds=new Map();
+  const modelSelector='.home-product[data-home-row] .home-product-photo>img,.product-card[data-catalog-kind="garment"] .product-media>img:not([data-catalog-framing="object"])';
+  function fitStoreModelPreview(img){
+    if(!img.complete||!img.naturalWidth||!img.isConnected)return;
+    if(img.matches('[data-home-object-preview]')||img.closest('[data-home-object-kind]'))return;
+    const host=img.parentElement,width=host.clientWidth,height=host.clientHeight;if(!width||!height)return;
+    const key=img.currentSrc||img.src;let bounds=modelPreviewBounds.get(key);
+    if(bounds===undefined){
+      bounds=null;
+      try{
+        const canvas=document.createElement('canvas'),ratio=Math.min(1,256/Math.max(img.naturalWidth,img.naturalHeight));
+        canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;let l=canvas.width,t=canvas.height,r=-1,b=-1;
+        for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(data[(y*canvas.width+x)*4+3]>24){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x);b=Math.max(b,y);}
+        if(r>=l){const x=Math.max(0,l-1),y=Math.max(0,t-1),right=Math.min(canvas.width,r+2),bottom=Math.min(canvas.height,b+2);bounds={x:x/canvas.width,y:y/canvas.height,w:(right-x)/canvas.width,h:(bottom-y)/canvas.height};}
+        canvas.width=canvas.height=0;
+      }catch{}
+      if(modelPreviewBounds.size>600)modelPreviewBounds.clear();modelPreviewBounds.set(key,bounds);
+    }
+    // No zoom or cover crop. Keep the head inside the card with a consistent top margin.
+    const b=bounds||{x:0,y:0,w:1,h:1},scale=Math.min(width*.98/(b.w*img.naturalWidth),height*.95/(b.h*img.naturalHeight));
+    if(!(scale>0))return;
+    Object.assign(img.style,{position:'absolute',width:img.naturalWidth*scale+'px',height:img.naturalHeight*scale+'px',left:(width/2-(b.x+b.w/2)*img.naturalWidth*scale)+'px',top:(height*.025-b.y*img.naturalHeight*scale)+'px',right:'auto',bottom:'auto',maxWidth:'none',maxHeight:'none',padding:'0',objectFit:'contain',transform:'none'});
+  }
+  function fitHomeObjectPreviews(){document.querySelectorAll('[data-home-object-preview]').forEach(fitHomeObjectPreview);document.querySelectorAll(modelSelector).forEach(fitStoreModelPreview);}
   function render(){if(!context)return;const home=isHome(),s=context.state,editing=Boolean(s.storeOrderEditor?.enabled);$('#storeHome')?.classList.toggle('hidden',!home);$('#catalogHeading')?.classList.toggle('hidden',home);document.body.classList.toggle('store-home-view',home);const background=context.storefrontPageBackground(home?'home':'catalog');if(background)document.body.style.setProperty('--home-page-background',background);else document.body.style.removeProperty('--home-page-background');
     if(home&&$('#homeCategoryGrid')){
       const side=sideGalleries();
@@ -375,7 +400,7 @@
     });
     render();
   }
-  document.addEventListener('load',event=>{if(event.target.matches?.('[data-home-object-preview]'))fitHomeObjectPreview(event.target);},true);
+  document.addEventListener('load',event=>{if(event.target.matches?.('[data-home-object-preview]'))fitHomeObjectPreview(event.target);else if(event.target.matches?.(modelSelector))fitStoreModelPreview(event.target);},true);
   window.addEventListener('resize',fitHomeObjectPreviews);
   window.SalmosHome={init,render,matches,isHome,selectedName,navigate,goHome,openShipping,openWholesale,refreshContactLinks,manualDeliveryForm,dialog,backgroundAsset,whatsapp,manualCorreoShipping:true,isGarment,audience,imageFor,imagesFor,catalogAudiences,catalogTypesFor,matchesCatalogAudience,matchesCatalogType};
 })();
