@@ -113,6 +113,7 @@
     return `<article class="home-product" data-home-product-card="${product.id}" data-home-row="${esc(orderKey)}">
       <button class="home-product-open" type="button" data-home-product="${product.id}" data-home-media="${mediaId}" data-home-photo-group="${esc(key)}">
         ${image?imageHtml(product,image,null,key):'<span class="home-product-photo home-photo-missing">Sin foto</span>'}
+        ${Number(product.physical_available_stock)>0?'<span style="position:absolute;top:7px;left:7px;z-index:2;font-size:9px;line-height:1.15;font-weight:500;color:#315c3b;background:#e8f0e8;border:1px solid #bfcebf;padding:3px 6px;border-radius:6px;pointer-events:none">Entrega inmediata</span>':''}
         <span class="home-product-info"><span class="home-product-name">${name}</span><strong>${esc((context.priceLabel?.(product)??(Number(product.price_cents)>0?context.money(product.price_cents):'Consultar precio')))}</strong></span>
       </button>
       ${editing?`<button class="home-product-edit" type="button" data-home-edit="${product.id}" data-home-media="${mediaId}">Editar</button>
