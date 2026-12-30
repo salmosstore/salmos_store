@@ -1093,7 +1093,7 @@
     const image = first?.url
       ? `<img loading="lazy" src="${escapeHtml(first.url)}" alt="${escapeHtml(first.alt_text||p.name)}" data-catalog-framing="${catalogPhotoFraming(first)}" draggable="false">`
       : `<div class="product-placeholder">SALMOS</div>`;
-    const tags = [p.is_new ? '<span class="tag gold">NUEVO</span>' : '', p.is_bestseller ? '<span class="tag">MÁS VENDIDO</span>' : '', hasStorefrontPrice(p)&&Number(p.available_stock)<=0 ? '<span class="tag">AGOTADO</span>' : ''].join('');
+    const tags = [Number(p.physical_available_stock)>0?'<span class="tag" style="font-size:9px;text-transform:none;background:#e8f0e8;color:#315c3b;border:1px solid #bfcebf;padding:3px 6px;border-radius:6px">Entrega inmediata</span>':'',p.is_new ? '<span class="tag gold">NUEVO</span>' : '', p.is_bestseller ? '<span class="tag">MÁS VENDIDO</span>' : '', hasStorefrontPrice(p)&&Number(p.available_stock)<=0 ? '<span class="tag">AGOTADO</span>' : ''].join('');
     return `<article class="product-card" data-product-id="${p.id}" data-sale-mode="${escapeHtml(p.sale_mode||'stock')}" ${catalogKind?`data-catalog-kind="${catalogKind}"`:''} ${productBackgroundAttrs(p)}>
       <div class="product-media" data-media-index="0">${image}${state.storeOrderEditor?.enabled?`<button type="button" class="product-edit-production" data-edit-store-production="${p.id}" aria-label="Editar producción y publicación de ${escapeHtml(p.name)}">Editar producción</button>`:''}${media.length>1?`<button type="button" class="product-photo-arrow previous" data-card-media-step="-1" aria-label="Foto anterior de ${escapeHtml(p.name)}">‹</button><button type="button" class="product-photo-arrow next" data-card-media-step="1" aria-label="Foto siguiente de ${escapeHtml(p.name)}">›</button><span class="product-photo-count" aria-live="polite">1 / ${media.length}</span>`:''}<div class="product-tags">${tags}</div><button class="favorite-btn ${state.auth.favoriteIds.has(Number(p.id))?'active':''}" data-favorite-product="${p.id}" aria-label="Guardar en favoritos" title="Favorito"><svg class="favorite-heart-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78Z" fill="currentColor"/></svg></button></div>
       <div class="product-body">
@@ -1277,7 +1277,6 @@
     return value!==null&&value!==undefined&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
   }
   function stockDeliveryMarkup(variants,selected,color){
-    if(!stockDepositsEnabled())return '';
     const relevant=variants.filter(v=>!color||v.color===color);
     if(!relevant.length||relevant.some(v=>realAvailableStock(v)===null))return '';
     const real=relevant.filter(v=>realAvailableStock(v)>0);
@@ -1305,10 +1304,10 @@
     const balance=lines.reduce((sum,x)=>sum+x.balanceCents,0);
     return {lines,hasOrder:lines.some(x=>x.orderQty>0),depositCents:lines.reduce((sum,x)=>sum+x.depositCents,0),balanceCents:balance,dueNowCents:Math.max(0,total-balance),totalCents:total};
   }
-  function stockDepositPlan(base,moto,coupon){return stockDepositsEnabled()?calculateStockDepositPlan(state.cart,base,moto,coupon):null;}
+  function stockDepositPlan(base,moto,coupon){return calculateStockDepositPlan(state.cart,base,moto,coupon);}
   function depositRowsMarkup(plan){
     if(!plan?.hasOrder)return '';
-    return '<div class="total-row"><span>Seña de productos por encargo (50%)</span><strong>'+money(plan.depositCents)+'</strong></div><div class="total-row grand"><span>A abonar ahora</span><strong>'+money(plan.dueNowCents)+'</strong></div><div class="total-row"><span>Saldo al momento de la entrega</span><strong>'+money(plan.balanceCents)+'</strong></div>';
+    return (!stockDepositsEnabled()?'<div class="stock-note" style="font-size:.8em">Seña calculada. El pago de encargos está temporalmente pausado; no se cobrará el total.</div>':'')+'<div class="total-row"><span>Seña de productos por encargo (50%)</span><strong>'+money(plan.depositCents)+'</strong></div><div class="total-row grand"><span>A abonar ahora</span><strong>'+money(plan.dueNowCents)+'</strong></div><div class="total-row"><span>Saldo al momento de la entrega</span><strong>'+money(plan.balanceCents)+'</strong></div>';
   }
   function depositLineMarkup(line){
     if(!line)return '';
@@ -1316,7 +1315,6 @@
     return '<small>'+(line.realQty?line.realQty+' inmediata(s) · ':'')+line.orderQty+' por encargo · menos de 72 hs hábiles</small><small>Seña: '+money(line.depositCents)+' · Saldo: '+money(line.balanceCents)+'</small>';
   }
   async function refreshCartPhysicalStock(){
-    if(!stockDepositsEnabled())return;
     const ids=[...new Set(state.cart.map(item=>Number(item.productId)))];
     const products=await Promise.all(ids.map(id=>requestProductDetails(id)));
     for(const item of state.cart){
@@ -1507,10 +1505,11 @@
       toast('No hay disponibilidad suficiente para esa cantidad.', 'error');
       return false;
     }
-    let units = 0;
+    let units = 0,ordered=0;
     for (const {variant, quantity} of rows) {
       const existing = state.cart.find(item => Number(item.variantId) === Number(variant.id));
       units += quantity;
+      const real=realAvailableStock(variant),prior=Number(existing?.qty)||0;if(real!==null)ordered+=Math.max(0,prior+quantity-real)-Math.max(0,prior-real);
       if (existing) {
         existing.maxStock = publicVariantStock(variant);
         existing.realAvailable = realAvailableStock(variant);
@@ -1526,7 +1525,7 @@
     closeProductChoice();
     saveCart();
     if (fromDetail) closeModal('#productModal');
-    toast(units === 1 ? 'Producto agregado al carrito' : `${units} unidades agregadas al carrito`, 'success');
+    toast(ordered?`${ordered} por encargo · menos de 72 hs hábiles · seña del 50%`:units === 1 ? 'Producto agregado al carrito' : `${units} unidades agregadas al carrito`, 'success');
     if (checkout) startCheckout();
     else if (fromDetail && !wholesale) openCart();
     return true;
@@ -1555,7 +1554,7 @@
       return `<div class="product-size-choices">${rows.map(variant => {
         const label = usesSizes ? normalizePublicSize(variant.size) || 'Único' : cartVariantLabel(variant) || 'Único';
         return `<button type="button" class="option compact-option${picked.has(variant.id)?' active':''}" data-product-choice="${Number(variant.id)}"
-          aria-pressed="${picked.has(variant.id)}" ${canChoose(variant)?'':'disabled'}>${escapeHtml(label)}${stockDepositsEnabled()&&realAvailableStock(variant)!==null&&canChoose(variant)?`<small style="display:block;font-size:.72em;font-weight:400">${realAvailableStock(variant)>=(quantity+(state.cart.find(x=>Number(x.variantId)===Number(variant.id))?.qty||0))?'Inmediata':'Por encargo'}</small>`:''}</button>`;
+          aria-pressed="${picked.has(variant.id)}" ${canChoose(variant)?'':'disabled'}>${escapeHtml(label)}${realAvailableStock(variant)!==null&&canChoose(variant)?`<small style="display:block;font-size:.72em;font-weight:400">${realAvailableStock(variant)>=(quantity+(state.cart.find(x=>Number(x.variantId)===Number(variant.id))?.qty||0))?'Inmediata':'Por encargo'}</small>`:''}</button>`;
       }).join('')}</div>
       ${guide?'<button type="button" class="product-size-guide-link" data-product-choice="guide">Ver guía de talles</button>':''}
       ${canSelectCurve?'<button type="button" class="btn btn-ghost product-choose-curve" data-product-choice="curve">Elegir curva completa</button>':''}`;
@@ -1755,7 +1754,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(breakdown)breakdown.innerHTML=depositRowsMarkup(stockDepositPlan(basePromotion,p,null));
   }
   function cartSubtotal() { return state.cart.reduce((sum, x) => sum + x.priceCents * x.qty, 0); }
-  function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); if(stockDepositsEnabled())refreshCartPhysicalStock().catch(error=>toast(error.message,'error')); }
+  function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); refreshCartPhysicalStock().catch(error=>toast(error.message,'error')); }
   function closeCart() { qs('#cartDrawer').classList.remove('open'); qs('#drawerBackdrop').classList.remove('open'); document.body.classList.remove('no-scroll'); }
 
   function openModal(sel) { qs(sel).classList.add('open'); qs('#modalBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); }
@@ -1763,7 +1762,7 @@ function calculatePromotions(rules,items,shippingCostCents=0){
 
   async function startCheckout() {
     if (!state.cart.length) return;
-    if(stockDepositsEnabled()){try{await refreshCartPhysicalStock();}catch(error){toast(error.message,'error');return;}}
+    try{await refreshCartPhysicalStock();if(!stockDepositsEnabled()&&state.cart.some(item=>item.qty>item.realAvailable)){toast('El pago de señas está temporalmente pausado. No se cobrará el total de un encargo. Consultá con SALMOS.','error');return;}}catch(error){toast(error.message,'error');return;}
     closeCart();
     state.checkoutQuoteOnly = false;
     state.checkoutStep = 1;
@@ -2611,9 +2610,11 @@ function calculatePromotions(rules,items,shippingCostCents=0){
     if(['manual','correo'].includes(state.shipping.method)){state.checkoutStep=2;renderCheckout();toast('Primero coordiná el costo del envío con SALMOS.','error');return;}
     const btn=qs('#payBtn'); if (btn) { btn.disabled=true; btn.textContent='Procesando...'; }
     try {
+      await refreshCartPhysicalStock();
+      if(!stockDepositsEnabled()&&state.cart.some(item=>item.qty>item.realAvailable))throw Error('El pago de señas no está habilitado. No se cobrará el importe completo del encargo.');
       const orderHeaders=new Headers();const customerToken=await currentIdToken().catch(()=> '');if(customerToken)orderHeaders.set('Authorization',`Bearer ${customerToken}`);
       const order = await api('/api/orders', { method:'POST', headers:orderHeaders, body:JSON.stringify({ customer:state.customer, items:state.cart.map(x=>({variantId:x.variantId,quantity:x.qty})), shipping:{...state.shipping,clientLocation:{address:state.deliveryAddress?.formattedAddress||state.shipping.address||'',locality:state.deliveryAddress?.locality||'',province:state.deliveryAddress?.provinceName||''}}, couponCode:state.coupon?.code||'' }) });
-      if(stockDepositsEnabled()){
+      if(stockDepositsEnabled()||state.cart.some(item=>item.qty>item.realAvailable)){
         const plan=stockDepositPlan(cartPromotion(state.shipping.costCents),applyMotoBandDiscount(cartPromotion(state.shipping.costCents)),state.coupon);
         if(!plan||order.order.amount_due_now_cents===undefined||order.order.balance_due_cents===undefined||Number(order.order.amount_due_now_cents)!==plan.dueNowCents||Number(order.order.balance_due_cents)!==plan.balanceCents){
           await releaseOwnPendingReservation();await refreshCartPhysicalStock().catch(()=>{});renderCheckoutSummary();throw Error('Cambió el importe o la disponibilidad. Revisá el pedido antes de pagar.');
