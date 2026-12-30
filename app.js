@@ -1307,12 +1307,12 @@
   function stockDepositPlan(base,moto,coupon){return calculateStockDepositPlan(state.cart,base,moto,coupon);}
   function depositRowsMarkup(plan){
     if(!plan?.hasOrder)return '';
-    return (!stockDepositsEnabled()?'<div class="stock-note" style="font-size:.8em">Seña calculada. El pago de encargos está temporalmente pausado; no se cobrará el total.</div>':'')+'<div class="total-row"><span>Seña de productos por encargo (50%)</span><strong>'+money(plan.depositCents)+'</strong></div><div class="total-row grand"><span>A abonar ahora</span><strong>'+money(plan.dueNowCents)+'</strong></div><div class="total-row"><span>Saldo al momento de la entrega</span><strong>'+money(plan.balanceCents)+'</strong></div>';
+    return '<div style="margin:10px 0 6px;padding:10px;border-radius:12px;border:1px solid color-mix(in srgb,currentColor 20%,transparent)"><p style="font-size:.88em;line-height:1.45;margin:0 0 8px">¡Preparamos tu pedido especialmente para vos! Aboná una seña del 50% de los productos por encargo y los tendremos listos en menos de 72 hs hábiles.</p><div class="total-row grand" style="font-size:1.15em"><span>Aboná ahora</span><strong>'+money(plan.dueNowCents)+'</strong></div><div class="total-row" style="font-size:.88em"><span>Al recibir tu pedido</span><strong>'+money(plan.balanceCents)+'</strong></div>'+(!stockDepositsEnabled()?'<small style="display:block;margin-top:6px">Por el momento, coordiná la seña con SALMOS.</small>':'')+'</div>';
   }
   function depositLineMarkup(line){
     if(!line)return '';
     if(!line.orderQty)return '<small>Entrega inmediata</small>';
-    return '<small>'+(line.realQty?line.realQty+' inmediata(s) · ':'')+line.orderQty+' por encargo · menos de 72 hs hábiles</small><small>Seña: '+money(line.depositCents)+' · Saldo: '+money(line.balanceCents)+'</small>';
+    return '<small style="display:block;margin-top:5px;font-weight:600">'+(line.realQty?line.realQty+' para entrega inmediata · ':'')+(line.orderQty===1?'1 por encargo':line.orderQty+' por encargo')+'</small><small style="display:block;line-height:1.35">Preparamos tu modelo, color y talle con la estampa elegida.</small>';
   }
   async function refreshCartPhysicalStock(){
     const ids=[...new Set(state.cart.map(item=>Number(item.productId)))];
@@ -1743,15 +1743,17 @@ function calculatePromotions(rules,items,shippingCostCents=0){
   }
   function renderCartShippingCarry() {
     const shipping=cartShippingAmount(),basePromotion=cartPromotion(shipping),p=applyMotoBandDiscount(basePromotion),via=state.shipping.method==='via_cargo',pickup=state.shipping.method==='pickup';
-    const subtotal=cartSubtotal(),discountCents=Math.min(subtotal+shipping,Math.max(0,Math.round(Number(basePromotion.totalDiscountCents)||0)+Number(p.motoBandDiscountCents||0))),totalCents=Math.max(0,subtotal+shipping-discountCents);
+    const depositPlan=stockDepositPlan(basePromotion,p,null),subtotal=cartSubtotal(),discountCents=Math.min(subtotal+shipping,Math.max(0,Math.round(Number(basePromotion.totalDiscountCents)||0)+Number(p.motoBandDiscountCents||0))),totalCents=Math.max(0,subtotal+shipping-discountCents);
     qs('#cartSubtotal').textContent=money(subtotal);
     const cost=qs('#cartShippingCost');if(cost)cost.textContent=state.shipping.method==='manual'?'A cotizar con SALMOS':via?'A cotizar · pago separado':shipping?money(shipping):pickup?'Gratis':'A coordinar';
     const total=qs('#cartTotal');if(total)total.textContent=money(totalCents);
     const label=qs('#cartTotalLabel');if(label)label.textContent=via?'Total de productos':shipping||pickup?'Total de la compra':'Total sin envío';
+    const totalRow=total?.closest('.total-row');if(totalRow)totalRow.classList.toggle('grand',!depositPlan?.hasOrder);
     const discountRow=qs('#cartPromotion');if(discountRow){const rows=[];if(basePromotion.totalDiscountCents)rows.push(`<span>${escapeHtml(basePromotion.label)}</span><strong>− ${money(basePromotion.totalDiscountCents)}</strong>`);if(p.motoBandDiscountCents)rows.push(`<span>${escapeHtml(p.motoBandDiscountLabel)}</span><strong>− ${money(p.motoBandDiscountCents)}</strong>`);discountRow.hidden=!rows.length;discountRow.innerHTML=rows.join('');}
     const address=qs('#cartShippingAddress');if(address)address.textContent=shipping?state.shipping.address||'':'';
     let breakdown=qs('#cartStockDepositBreakdown');if(!breakdown&&total){breakdown=document.createElement('div');breakdown.id='cartStockDepositBreakdown';total.closest('.total-row')?.after(breakdown);}
-    if(breakdown)breakdown.innerHTML=depositRowsMarkup(stockDepositPlan(basePromotion,p,null));
+    if(breakdown)breakdown.innerHTML=depositRowsMarkup(depositPlan);
+    const checkout=qs('#checkoutBtn');if(checkout)checkout.textContent=depositPlan?.hasOrder?'Encargar mi pedido':'Continuar compra';
   }
   function cartSubtotal() { return state.cart.reduce((sum, x) => sum + x.priceCents * x.qty, 0); }
   function openCart() { renderCart(); qs('#cartDrawer').classList.add('open'); qs('#drawerBackdrop').classList.add('open'); document.body.classList.add('no-scroll'); refreshCartPhysicalStock().catch(error=>toast(error.message,'error')); }
