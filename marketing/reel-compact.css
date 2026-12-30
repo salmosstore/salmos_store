@@ -1,0 +1,92 @@
+/* Compact, fixed-height desktop reel editor. Galleries own their scrolling. */
+.production-reels.compact-reel-layout:not(.reel-home){overflow:hidden}
+.production-reels.compact-reel-layout:not(.reel-home) .workspace{height:calc(100dvh - 44px);min-height:0;grid-template-rows:45px minmax(0,1fr);overflow:hidden}
+.production-reels.compact-reel-layout #reelInspector,.production-reels.compact-reel-layout #reelDock{min-height:0;max-height:none;overflow:hidden}
+.production-reels.compact-reel-layout #reelDock{flex:1}
+.production-reels.compact-reel-layout #dockDrawers{min-height:0;max-height:none;flex:1;overflow:hidden;display:flex;flex-direction:column;gap:5px;padding:5px}
+.production-reels.compact-reel-layout.reel-music-open:not(.reel-home) :is(.preview-panel,#viewRail){position:relative!important;top:auto;align-self:stretch;height:100%;min-height:0}
+.production-reels.compact-reel-layout #dockButtons button{min-height:32px;padding:4px}
+.production-reels.compact-reel-layout #dockDrawers>[data-drawer]{min-width:0;min-height:0}
+.production-reels.compact-reel-layout.compact-visual-open #reelInspector #dockDrawers>[data-drawer]:is([data-drawer=background],[data-drawer=add],[data-drawer=effects]){display:block!important;flex:none;width:100%;padding:4px;box-sizing:border-box}
+.production-reels.compact-reel-layout #dockDrawers [data-drawer=background] .background-layout19{display:flex;flex-direction:column;gap:4px;height:auto;min-height:0}
+.production-reels.compact-reel-layout .background-layout19>.background-tools20{order:-1;display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;overflow:visible}
+.production-reels.compact-reel-layout .background-tools20 :is(.scene-duration,.choice-buttons){display:flex;align-items:center;gap:3px;flex-wrap:wrap;margin:0}
+.production-reels.compact-reel-layout .background-tools20 :is(button,label,strong){font-size:10px;padding-block:3px;margin:0}
+.production-reels.compact-reel-layout .background-body19{max-height:none;min-height:0;overflow:visible}
+.production-reels.compact-reel-layout .background-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 4px}
+.production-reels.compact-reel-layout .background-tabs button{padding:4px 8px;font-size:11px}
+.production-reels.compact-reel-layout #dockDrawers :is(#backgroundGallery,.motion-rail19,#templates,#soundChoices,.compact-effect-gallery,#reelTextShelf,#reelImageShelf20,.compact-song-strip,.real-music-grid13,.giphy-results){display:flex!important;flex-flow:row nowrap!important;gap:6px!important;overflow-x:auto!important;overflow-y:hidden!important;min-width:0;max-width:100%;max-height:none;width:100%;padding:3px 1px 5px;box-sizing:border-box;align-items:stretch}
+.production-reels.compact-reel-layout #reelInspector #dockDrawers :is(#backgroundGallery,.motion-rail19)[hidden]{display:none!important}
+.production-reels.compact-reel-layout #dockDrawers #backgroundGallery:not(.giphy-gallery)>:is(button,label){flex:0 0 clamp(66px,10vh,108px);width:clamp(66px,10vh,108px);height:clamp(66px,10vh,108px);min-height:0;max-height:none;aspect-ratio:1;padding:3px;border-radius:9px;box-sizing:border-box}
+.production-reels.compact-reel-layout #backgroundGallery:not(.giphy-gallery)>button img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+.production-reels.compact-reel-layout #backgroundGallery:not(.giphy-gallery)>button.palette-card515{display:flex;flex-direction:column;overflow:hidden}
+.production-reels.compact-reel-layout .compact-add-background{display:grid;place-items:center;cursor:pointer;border:1px dashed var(--production-line);background:var(--production-panel);text-align:center;font-size:11px;overflow:hidden}
+.production-reels.compact-reel-layout #dockDrawers .motion-rail19 button[data-motion19]{flex:0 0 76px;width:76px;height:76px;min-height:0}
+.production-reels.compact-reel-layout .motion-tools518{flex:0 0 38px}
+.production-reels.compact-reel-layout #backgroundGallery.giphy-gallery{display:flex!important;flex-direction:column!important;overflow:visible!important}
+.production-reels.compact-reel-layout .giphy-results article{flex:0 0 100px}
+.production-reels.compact-reel-layout .giphy-results img{height:80px}
+.production-reels.compact-reel-layout #dockDrawers [data-drawer=add].add-layout20{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:start}
+.production-reels.compact-reel-layout #reelInspector #dockDrawers>[data-drawer=add][hidden]{display:none!important}
+.production-reels.compact-reel-layout.compact-visual-open #reelInspector #dockDrawers>[data-drawer=add][hidden]{display:grid!important}
+.production-reels.compact-reel-layout [data-add-panel14]{min-width:0;max-width:100%;padding:3px}
+.production-reels.compact-reel-layout [data-add-panel14] :is(button,label){font-size:10px;padding-block:3px;margin:0}
+.production-reels.compact-reel-layout #dockDrawers #reelImageShelf20 .saved-image-card515{flex:0 0 65px;width:65px}
+.production-reels.compact-reel-layout #dockDrawers #reelTextShelf>*{flex:0 0 85px;min-width:0}
+.production-reels.compact-reel-layout #dockDrawers [data-drawer=effects] .subtabs{justify-content:flex-start;margin:0 0 4px}
+.production-reels.compact-reel-layout #dockDrawers [data-effect-subtab]{flex:0 0 auto;font-size:11px;padding:4px 10px}
+.production-reels.compact-reel-layout #dockDrawers .compact-effect-panel{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);gap:6px;align-items:start}
+.production-reels.compact-reel-layout .compact-effect-gallery{min-width:0}
+.production-reels.compact-reel-layout .compact-effect-controls{min-width:0}
+.production-reels.compact-reel-layout #templates .effect-choice,.production-reels.compact-reel-layout #soundChoices .sound-choice{flex:0 0 100px;width:100px}
+.production-reels.compact-reel-layout .compact-effect-gallery>section{flex:0 0 180px}
+.production-reels.compact-reel-layout #effectSettingsBody{margin:0;padding:3px;font-size:10px}
+.production-reels.compact-reel-layout #effectSettingsBody .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.production-reels.compact-reel-layout #effectSettingsBody :is(label,input,button){font-size:10px;min-width:0;margin:0;padding-block:2px}
+.production-reels.compact-reel-layout #effectSettingsBody .number-stepper{max-width:100%}
+.production-reels.compact-reel-layout #soundEvents{max-height:105px;overflow-y:auto}
+.production-reels.compact-reel-layout #dockDrawers>[data-drawer=music]{height:auto;flex:none;gap:4px}
+.production-reels.compact-reel-layout #aiMusic19:not([hidden]){display:flex!important;flex-direction:column;gap:5px;width:100%;min-width:0}
+.production-reels.compact-reel-layout :is(.ai-music-create-pane,.ai-music-generated-pane){display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--production-panel);color:var(--production-ink);border-color:var(--production-line);border-radius:10px;min-width:0}
+.production-reels.compact-reel-layout .compact-reel-launcher{align-self:flex-start;font-size:11px;padding:4px 8px}
+.production-reels.compact-reel-layout .compact-song-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.production-reels.compact-reel-layout .compact-song-heading h3{font-size:13px;margin:0}
+.production-reels.compact-reel-layout .compact-song-heading .song-filter{display:flex;gap:4px;flex-wrap:nowrap;margin:0}
+.production-reels.compact-reel-layout .compact-song-heading button{padding:3px 8px;font-size:11px}
+.production-reels.compact-reel-layout .compact-genre-select{position:relative;display:flex;align-items:center;gap:4px;border:1px solid var(--production-line);border-radius:8px;padding:5px 7px;margin:0;cursor:pointer}
+.production-reels.compact-reel-layout .compact-genre-select select{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.production-reels.compact-reel-layout #aiMusicTracks19.compact-song-strip{min-height:66px;max-height:none;flex:none}
+.production-reels.compact-reel-layout .compact-song-tile{flex:0 0 155px;width:155px;height:64px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left;overflow:hidden;box-sizing:border-box;padding:5px 8px}
+.production-reels.compact-reel-layout .compact-song-tile :is(strong,span,small){display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.production-reels.compact-reel-layout .compact-song-tile strong{font-size:12px}
+.production-reels.compact-reel-layout .compact-song-tile span{font-size:11px}
+.production-reels.compact-reel-layout .compact-song-tile small{font-size:9px;opacity:.75}
+.production-reels.compact-reel-layout .compact-song-tile.playing{outline:2px solid var(--production-accent);outline-offset:-2px}
+.production-reels.compact-reel-layout .compact-song-tile.in-reel strong:before{content:'✓ '}
+.production-reels.compact-reel-layout #compactSongActions{display:flex;gap:4px;flex-wrap:wrap}
+.production-reels.compact-reel-layout #compactSongActions button{font-size:10px;padding:3px 7px}
+.production-reels.compact-reel-layout .compact-create-title{font-size:13px}
+.production-reels.compact-reel-layout .compact-music-basics{display:grid;grid-template-columns:minmax(120px,.35fr) minmax(0,1fr);gap:6px;align-items:end}
+.production-reels.compact-reel-layout .compact-music-styles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3px 8px}
+.production-reels.compact-reel-layout .compact-music-styles>:is(.inline-section-title20,#aiStyleChoices19,#aiGenreDescription){grid-column:1/-1}
+.production-reels.compact-reel-layout .compact-music-styles>.music-options20:last-child{grid-column:1/-1}
+.production-reels.compact-reel-layout .compact-music-words{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.production-reels.compact-reel-layout .ai-music-create-pane :is(label,strong,p){font-size:11px;margin:0}
+.production-reels.compact-reel-layout .ai-music-create-pane .choice-buttons{gap:3px;margin:0}
+.production-reels.compact-reel-layout .ai-music-create-pane .choice-buttons button{font-size:11px;padding:3px 6px;border-radius:12px;min-height:0}
+.production-reels.compact-reel-layout .ai-music-create-pane :is(input,textarea){font-size:11px;padding:4px 6px;min-height:0;margin:0}
+.production-reels.compact-reel-layout .ai-music-create-pane textarea{height:48px;resize:none}
+.production-reels.compact-reel-layout #aiGenreDescription{padding:3px 5px;line-height:1.25}
+.production-reels.compact-reel-layout .song-generate-bar{padding:4px;gap:4px;margin:0}
+.production-reels.compact-reel-layout .song-generate-bar :is(button,a){padding:4px 7px;font-size:11px}
+.production-reels.compact-reel-layout #reelSongActions a[download]{display:none!important}
+.production-reels.compact-reel-layout #dockDrawers [data-drawer]:is([data-drawer=narration],[data-drawer=wan]){overflow:auto;max-height:100%;align-content:start}
+@media(max-width:1050px),(max-height:780px){
+  .production-reels.compact-reel-layout #dockDrawers{overflow-y:auto}
+  .production-reels.compact-reel-layout .background-tools20{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:650px){
+  .production-reels.compact-reel-layout:not(.reel-home) .workspace{grid-template-rows:42px minmax(100px,30dvh) minmax(0,1fr);height:calc(100dvh - 70px)}
+  .production-reels.compact-reel-layout #reelInspector{min-height:0}
+  .production-reels.compact-reel-layout .compact-music-basics{grid-template-columns:1fr}
+}
