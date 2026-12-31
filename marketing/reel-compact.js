@@ -152,9 +152,37 @@
     if(transitions.length){const label=q('#transition',general)?.closest('label');if(label){label.classList.add('reel-choice-source');compactChoice(transitions,'Transición',label.closest('section')||general);}}
     const transitionDuration=q('#transitionDuration',general)?.closest('label');if(transitionDuration){for(const child of [...transitionDuration.childNodes])if(child.nodeType===3)child.textContent='Seg. ';transitionDuration.title='Duración de la transición';transitionDuration.classList.add('reel-transition-duration');}
 
+    // Flatten the three general effect sections into a single, bounded control row.
+    // Their original inputs and buttons stay mounted and retain all existing callbacks.
+    const generalFields=document.createElement('div');generalFields.className='reel-general-fields';
+    for(const section of qa(':scope > section',general)){
+      const label=q('.reel-inline-choice',section);
+      if(label){
+        const select=q('select',label);
+        if(select){for(const option of select.options)option.textContent=label.textContent.startsWith('Entrada')?option.textContent.replace(/^Sin efecto$/,'Sin entrada'):label.textContent.startsWith('Salida')?option.textContent.replace(/^Sin efecto$/,'Sin salida'):option.textContent;}
+        generalFields.append(label);
+      }
+      section.classList.add('reel-original-general');
+    }
+    if(transitionDuration)generalFields.append(transitionDuration);
+    general.append(generalFields);
+    // The compact proxy for transition must not disappear with its original label.
+    const nativeTransition=q('#transition',general);
+    if(nativeTransition&&!qa('.reel-inline-choice',generalFields).some(l=>q('select',l)?.getAttribute('aria-label')==='Transición')){
+      const label=document.createElement('label'),proxy=document.createElement('select');
+      label.className='reel-inline-choice';label.append(document.createTextNode('Transición'),proxy);proxy.setAttribute('aria-label','Transición');
+      for(const opt of nativeTransition.options)proxy.append(new Option(opt.textContent,opt.value));
+      const sync=()=>{proxy.value=nativeTransition.value;proxy.disabled=nativeTransition.disabled;};
+      proxy.onchange=()=>{const button=qa('[data-select-id=transition]',general).find(b=>b.dataset.selectValue===proxy.value);if(button)button.click();else{nativeTransition.value=proxy.value;nativeTransition.dispatchEvent(new Event('input',{bubbles:true}));nativeTransition.dispatchEvent(new Event('change',{bubbles:true}));}sync();};
+      nativeTransition.addEventListener('change',sync);nativeTransition.addEventListener('input',sync);
+      new MutationObserver(sync).observe(nativeTransition,{attributes:true,childList:true,subtree:true});
+      generalFields.insertBefore(label,transitionDuration||null);sync();
+    }
     context(bg,'background');context(general,'effects','general');context(image,'effects','image');context(add,'add');context(music,'music');
-    const imageHeading=document.createElement('div');imageHeading.className='reel-image-heading';imageHeading.textContent='Efectos de imagen';
-    if(duration)imageHeading.append(duration);image.prepend(imageHeading);
+    const imageHeading=document.createElement('div');imageHeading.className='reel-image-heading';
+    const imageTitle=document.createElement('strong');imageTitle.textContent='Efectos de imagen';imageHeading.append(imageTitle);
+    if(duration){const dLabel=q('label',duration);if(dLabel)dLabel.classList.add('reel-duration-inline');imageHeading.append(duration);}
+    image.prepend(imageHeading);
     const icons={none:'ban',pencil:'pencil',brush:'paintbrush',wipe:'arrows-left-right',before:'circle-half-stroke',zoom:'magnifying-glass-plus',pulse:'expand',slide:'arrow-right',orbit:'arrows-up-down-left-right',spotlight:'sun',polaroid:'image',countdown:'hourglass-half',mirror:'table-columns',fade:'cloud',clean:'shirt',rise:'arrow-up',swing:'rotate',revealDown:'arrow-down'};
     for(const b of qa('#templates [data-template]')){const title=b.querySelector('strong')?.textContent||b.textContent.trim()||b.title;iconButton(b,title,icons[b.dataset.template]||'wand-magic-sparkles');}
     const usage=q('#usageDetails');document.body.append(usage);usage.classList.add('reel-usage-popover');
@@ -181,7 +209,20 @@
     const actionHost=document.createElement('div');actionHost.id='compactSongActions';actionHost.hidden=true;library.append(actionHost);
     const createDialog=document.createElement('dialog');createDialog.className='reel-floating-dialog reel-create-song-dialog';const close=document.createElement('button');iconButton(close,'Cerrar creación de canción','xmark');close.onclick=()=>createDialog.close();
     const title=document.createElement('strong');title.textContent='Crear canción con IA';const bar=document.createElement('div');bar.className='reel-floating-head';bar.append(title,close);
-    const launcher=document.createElement('a');launcher.className='button';launcher.href=audio.launcherFile;launcher.download='INICIAR_SALMOS.bat';launcher.textContent='↓ Descargar iniciador';createDialog.append(bar,launcher,created);ai.prepend(createDialog);
+    const launcher=document.createElement('a');launcher.className='primary button song-main-action reel-single-launcher';launcher.href=audio.launcherFile;launcher.download='INICIAR_SALMOS.bat';launcher.textContent='Descargar iniciador';
+    // Delegate to the original download action so connection/retry messages remain intact.
+    launcher.addEventListener('click',event=>{const original=q('#reelSongActions a[download]');if(original){event.preventDefault();original.click();}});
+    const headerActions=document.createElement('div');headerActions.className='reel-modal-head-actions';headerActions.append(launcher,close);bar.append(headerActions);
+    const left=document.createElement('div'),right=document.createElement('div');left.className='reel-ai-settings';right.className='reel-ai-content';
+    const nameField=q('#aiMusicName19').closest('label'),voiceModes=q('.ai-music-options19',created),styles=q('#aiStyleChoices19'),genreHeading=styles.previousElementSibling,description=q('#aiGenreDescription'),variant=q('#aiMusicVariant');
+    const details=q('#aiMusicStyle19').closest('label'),lyrics=q('#aiMusicLyrics19').closest('label'),durationFields=q('.ai-music-actions19',created),durationHelp=q('#reelSongDuration');
+    left.append(...[nameField,voiceModes,genreHeading,styles,description,...qa('.music-options20',created)].filter(Boolean));
+    right.append(...[variant,details,lyrics,durationFields,durationHelp].filter(Boolean));
+    created.append(left,right);
+    // Generation logic dynamically moves its own bar after lyrics or duration. Both targets
+    // now live in the right column; the original action is never cloned or removed.
+    const generation=q('#reelSongActions');if(generation)right.append(generation);
+    createDialog.append(bar,created);ai.prepend(createDialog);
     window.SalmosOpenReelSongForm=()=>{activate('music');if(select.value!=='ai19'){select.value='ai19';select.dispatchEvent(new Event('change',{bubbles:true}));}if(!createDialog.open)createDialog.showModal();};
     // The native editor opens its own floating song editor. Keep it above the creation dialog.
     const upload=q('#musicFile')?.closest('label'),results=q('#musicResults');if(upload){upload.classList.add('reel-add-tile');const input=q('input',upload);upload.replaceChildren(input,document.createTextNode('+'));upload.title='Subir audio de la PC';}
@@ -197,7 +238,13 @@
     }
     const syncMusic=()=>{const ia=select.value==='ai19';if(filter)filter.hidden=!ia;const baseFilter=q('.music-lists',header);if(baseFilter)baseFilter.hidden=ia||select.value!=='original';if(select.value==='original')syncBases();if(!ia&&createDialog.open)createDialog.close();};
     select.addEventListener('change',syncMusic);new MutationObserver(()=>{if(select.value==='original')syncBases();}).observe(results,{childList:true,subtree:true});
-    const controls=q('#musicSelectionControls');music.append(controls);syncMusic();
+    const controls=q('#musicSelectionControls');music.append(controls);
+    const modeHost=modeButtons[0]?.parentElement;if(modeHost)modeHost.classList.add('reel-music-modes');
+    const scope=q('#sceneScopeFooter');if(scope){
+      // Leave the footer in its original dock, outside the scrolling gallery region.
+      scope.classList.add('reel-fixed-scope');
+    }
+    syncMusic();
     // The visible editor must never depend on an invisible navigation tab.
     const mainPanels=[bg,effects,add,music];
     const syncPanelVisibility=()=>{if(document.body.classList.contains('wan-mode'))return;for(const panel of mainPanels)if(panel.hidden)panel.hidden=false;keepVisible();};

@@ -168,3 +168,226 @@
 @media(max-height:710px),(max-width:900px){
  .production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{overflow-y:auto}
 }
+
+/* v50.33: consistent editor rhythm, bounded control rows, no gallery overlays. */
+.production-reels.reel-single-screen{
+  --reel-ui-line:color-mix(in srgb,var(--production-ink,#51293e) 22%,transparent);
+  --reel-ui-surface:color-mix(in srgb,var(--production-panel,#f8dce9) 86%,var(--production-background,#f4c9df));
+  --reel-ui-control:color-mix(in srgb,var(--production-panel,#f8dce9) 74%,var(--production-accent,#d783ae));
+  --reel-ui-radius:10px;
+  --reel-ui-font:12px;
+}
+.production-reels.reel-single-screen #reelInspector{gap:6px;padding:8px;min-width:0}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{
+  display:flex!important;flex-direction:column!important;gap:8px!important;
+  padding:0!important;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;
+}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers>[data-drawer]:is([data-drawer=background],[data-drawer=effects],[data-drawer=add],[data-drawer=music]){
+  box-sizing:border-box;min-width:0;width:100%;padding:7px!important;gap:6px;
+  background:var(--reel-ui-surface);border:1px solid var(--reel-ui-line);border-radius:var(--reel-ui-radius);
+  color:var(--production-ink);
+}
+.production-reels.reel-single-screen #reelInspector #dockDrawers :is(button,select,input){box-sizing:border-box}
+.production-reels.reel-single-screen #reelInspector #dockDrawers button:not(.reel-add-tile){border-radius:8px}
+.production-reels.reel-single-screen #reelInspector .background-tabs{display:flex;align-items:center;gap:5px;margin:0 0 5px;min-height:29px}
+.production-reels.reel-single-screen #reelInspector .background-tabs button{font-size:12px!important;min-height:28px;padding:4px 10px!important}
+.production-reels.reel-single-screen #reelInspector .background-layout19{gap:7px}
+.production-reels.reel-single-screen #reelInspector #backgroundGallery:not(.giphy-gallery){
+  display:flex!important;flex-flow:row nowrap!important;align-items:center;gap:7px!important;
+  min-width:0;max-width:100%;width:100%;overflow-x:auto!important;overflow-y:hidden!important;padding:1px 1px 5px!important;
+}
+.production-reels.reel-single-screen #reelInspector #backgroundGallery:not(.giphy-gallery)>:is(button,label){
+  flex:0 0 clamp(78px,11.5vh,124px)!important;width:clamp(78px,11.5vh,124px)!important;height:clamp(78px,11.5vh,124px)!important;min-height:0!important;box-sizing:border-box;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20{
+  grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,2.05fr)!important;
+  gap:6px!important;align-items:stretch!important;min-width:0;max-width:100%;padding:0!important;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box{
+  display:flex!important;flex-flow:row nowrap!important;align-items:center!important;
+  justify-content:center!important;gap:5px!important;height:43px!important;min-height:43px;
+  min-width:0;max-width:100%;box-sizing:border-box;padding:5px!important;
+  border:1px solid var(--reel-ui-line);border-radius:8px;background:var(--reel-ui-surface);
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box>strong{
+  flex:0 0 auto;white-space:nowrap;font-size:11px!important;font-weight:650;line-height:1.1;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 :is(.choice-buttons,.ground-controls10){
+  display:flex!important;flex-flow:row nowrap!important;align-items:center;gap:3px!important;min-width:0;max-width:100%;width:auto!important;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 :is([data-background-panel14=format],[data-background-panel14=framing]) button{
+  min-width:0;flex:0 1 auto!important;min-height:28px!important;padding:4px 6px!important;font-size:11px!important;white-space:nowrap;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-controls{
+  display:grid!important;grid-template-columns:auto minmax(0,1fr)!important;align-items:center!important;gap:6px!important;
+}
+.production-reels.reel-single-screen #reelInspector .reel-original-general{display:none!important}
+.production-reels.reel-single-screen #reelInspector .reel-general-fields{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(36px,.55fr);gap:4px;min-width:0;width:100%;align-items:center;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-fields>label{
+  display:grid!important;grid-template-columns:minmax(0,1fr);grid-template-rows:10px 21px;gap:1px!important;
+  width:100%;min-width:0;font-size:9px!important;line-height:1;white-space:nowrap;overflow:hidden;text-align:center;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-fields select{
+  display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;height:21px!important;
+  padding:1px 2px!important;font-size:10px!important;border:1px solid var(--reel-ui-line);border-radius:5px;
+  color:var(--production-ink);background:var(--reel-ui-control);
+}
+.production-reels.reel-single-screen #reelInspector .reel-general-fields .number-stepper{display:flex!important;width:100%;min-width:0;gap:0}
+.production-reels.reel-single-screen #reelInspector .reel-general-fields .number-stepper button{display:none!important}
+.production-reels.reel-single-screen #reelInspector .reel-general-fields input{width:100%!important;min-width:0!important;height:21px!important;font-size:10px;text-align:center}
+.production-reels.reel-single-screen #reelInspector [data-drawer=effects] [data-effect-panel=image]{display:flex!important;flex-direction:column;gap:5px}
+.production-reels.reel-single-screen #reelInspector .reel-image-heading{display:flex;align-items:center;justify-content:flex-start;gap:7px;min-height:30px;margin:0}
+.production-reels.reel-single-screen #reelInspector .reel-image-heading>strong{font-size:13px;font-weight:650;white-space:nowrap}
+.production-reels.reel-single-screen #reelInspector .reel-image-heading .scene-duration{display:flex;align-items:center;gap:5px;margin-left:auto;min-width:0}
+.production-reels.reel-single-screen #reelInspector .reel-duration-inline{display:flex!important;flex-direction:row!important;align-items:center!important;gap:5px;white-space:nowrap;font-size:11px!important}
+.production-reels.reel-single-screen #reelInspector .reel-image-heading button{min-height:28px!important;min-width:28px!important;padding:4px!important}
+.production-reels.reel-single-screen #reelInspector .reel-image-heading svg{width:16px;height:16px}
+.production-reels.reel-single-screen #reelInspector #templates{
+  display:flex!important;flex-flow:row nowrap!important;align-items:center!important;gap:5px!important;
+  width:100%!important;min-width:0;max-height:none!important;padding:2px 1px 5px!important;
+  overflow-x:auto!important;overflow-y:hidden!important;
+}
+.production-reels.reel-single-screen #reelInspector #templates .effect-choice{
+  flex:0 0 40px!important;width:40px!important;height:38px!important;min-height:38px!important;margin:0!important;
+}
+.production-reels.reel-single-screen #reelInspector #templates [data-template]{
+  display:grid;place-items:center;width:40px!important;height:38px!important;min-height:38px!important;border-radius:8px!important;
+}
+.production-reels.reel-single-screen #reelInspector #templates [data-template] svg{width:19px;height:19px}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody{
+  background:transparent!important;border:0;padding:0!important;margin:0!important;
+}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .form-grid{
+  display:flex!important;flex-flow:row nowrap!important;align-items:center!important;gap:7px!important;
+  min-width:0;max-width:100%;min-height:29px;padding:0!important;margin:0!important;
+}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .form-grid>label:not([hidden]){
+  display:flex!important;flex-direction:row!important;align-items:center!important;gap:4px;white-space:nowrap;
+  font-size:11px!important;line-height:1.1;margin:0!important;min-width:0;
+}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .number-stepper{display:flex;gap:2px;align-items:center;min-width:0}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .number-stepper button{min-width:22px!important;width:22px!important;height:28px!important;min-height:28px!important;padding:0!important}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody input{width:38px!important;max-width:38px!important;height:28px;font-size:11px!important}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .icon-action10{width:29px;min-width:29px;height:29px;min-height:29px;padding:4px}
+.production-reels.reel-single-screen #reelInspector #dockDrawers>.add-layout20{gap:7px!important;padding:0!important;background:transparent!important;border:0!important;align-items:stretch!important}
+.production-reels.reel-single-screen #reelInspector .add-layout20 [data-add-panel14]{
+  min-width:0;min-height:64px;box-sizing:border-box;background:var(--reel-ui-surface);
+  border:1px solid var(--reel-ui-line);border-radius:var(--reel-ui-radius);padding:7px!important;gap:5px!important;
+}
+.production-reels.reel-single-screen #reelInspector .add-layout20 .inline-section-title20{font-size:13px!important;margin:0!important;font-weight:650}
+.production-reels.reel-single-screen #reelInspector #reelTextToolbar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden}
+.production-reels.reel-single-screen #reelInspector #reelTextToolbar button{flex:none;font-size:11px!important;min-height:27px!important;padding:4px 6px!important}
+.production-reels.reel-single-screen #reelInspector :is(#reelTextShelf,#reelImageShelf20){display:flex!important;flex-flow:row nowrap!important;align-items:center;min-width:0;max-width:100%;overflow-x:auto!important;overflow-y:hidden!important;max-height:82px}
+.production-reels.reel-single-screen #reelInspector #reelTextShelf:empty{display:none!important}
+.production-reels.reel-single-screen #reelInspector .reel-music-filters{
+  display:flex;align-items:center;justify-content:flex-end;gap:5px;min-width:0;flex:1;margin:0;
+}
+.production-reels.reel-single-screen #reelInspector .music-heading{
+  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px;min-height:30px;margin:0!important;
+}
+.production-reels.reel-single-screen #reelInspector .reel-music-modes,.production-reels.reel-single-screen #reelInspector .reel-music-filters :is(.song-filter,.music-lists){display:flex;flex-flow:row nowrap;gap:4px;align-items:center;margin:0!important;width:auto!important}
+.production-reels.reel-single-screen #reelInspector .music-heading :is(button,select){font-size:11px!important;min-height:28px!important;padding:4px 8px!important;white-space:nowrap}
+.production-reels.reel-single-screen #reelInspector .compact-genre-select{display:flex;flex-flow:row nowrap;align-items:center;gap:4px;min-width:0;padding:0!important;margin:0!important}
+.production-reels.reel-single-screen #reelInspector .compact-genre-select svg{flex:none}
+.production-reels.reel-single-screen #reelInspector .compact-genre-select select{width:auto;max-width:140px;min-width:70px}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music]{
+  display:flex!important;flex-direction:column!important;min-width:0;gap:5px!important;
+}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music] :is(#aiMusic19,#aiMusicGeneratedPane,#aiMusicLibrary,#musicResults){min-width:0;max-width:100%;margin:0!important;padding:0!important;overflow:visible}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music] :is(#aiMusicTracks19,.audio-choice-grid){
+  display:flex!important;flex-flow:row nowrap!important;align-items:stretch;gap:6px!important;
+  min-width:0;max-width:100%;width:100%;max-height:80px!important;padding:2px 1px 5px!important;overflow-x:auto!important;overflow-y:hidden!important;
+}
+.production-reels.reel-single-screen #reelInspector .compact-song-tile{flex:0 0 150px;height:54px}
+.production-reels.reel-single-screen #reelInspector #musicResults .audio-choice-card{height:54px!important;min-height:54px!important;max-height:54px!important}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music] .reel-add-tile{height:54px!important;min-height:54px!important;flex:0 0 54px!important}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls:not([hidden]){
+  min-width:0;width:100%;max-width:100%;gap:5px!important;padding:5px!important;box-sizing:border-box;
+  border:1px solid var(--reel-ui-line);border-radius:8px;overflow:visible;
+}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls :is(.mix-inline,.placed-fade519,.placed-song-row,.placed-music-actions){display:flex!important;flex-flow:row nowrap!important;align-items:center!important;gap:4px!important;min-width:0}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls :is(label,.placed-song-label,.placed-song-heading,#musicSelectionName){font-size:11px!important;color:var(--production-ink)!important;line-height:1.15}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls .placed-song-name{min-width:0}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls #musicSelectionName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:125px}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls button{min-width:27px!important;width:auto;height:28px!important;min-height:28px!important;padding:4px!important}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls .number-stepper input{width:32px!important;min-width:0}
+.production-reels.reel-single-screen #reelInspector #sceneScopeFooter:not([hidden]){
+  display:flex!important;align-items:center!important;gap:5px;flex:0 0 auto!important;margin:5px 0 0!important;padding:5px!important;
+  border:1px solid var(--reel-ui-line);border-radius:8px;background:var(--reel-ui-surface);
+}
+.production-reels.reel-single-screen #reelInspector #sceneScopeFooter button{font-size:11px;min-height:28px;padding:4px 8px}
+/* The modal is deliberately wider than the previous narrow inherited dialog width. */
+.production-reels.reel-single-screen dialog.reel-create-song-dialog{
+  position:fixed!important;inset:0!important;margin:auto!important;
+  width:min(1120px,calc(100vw - 36px))!important;max-width:calc(100vw - 36px)!important;
+  height:max-content!important;max-height:calc(100dvh - 30px)!important;box-sizing:border-box;
+  padding:16px!important;border-radius:15px!important;border:1px solid var(--reel-ui-line);
+  background:var(--production-panel)!important;color:var(--production-ink)!important;overflow:hidden!important;
+}
+.production-reels.reel-single-screen dialog.reel-create-song-dialog[open]{display:flex!important;flex-direction:column;gap:10px}
+.production-reels.reel-single-screen .reel-create-song-dialog::backdrop{background:#2417218a;backdrop-filter:blur(2px)}
+.production-reels.reel-single-screen .reel-create-song-dialog .reel-floating-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0!important;padding:0 0 9px;border-bottom:1px solid var(--reel-ui-line);
+}
+.production-reels.reel-single-screen .reel-create-song-dialog .reel-floating-head>strong{font-size:19px;font-weight:700}
+.production-reels.reel-single-screen .reel-modal-head-actions{display:flex;align-items:center;gap:8px}
+.production-reels.reel-single-screen .reel-create-song-dialog .reel-single-launcher{
+  display:inline-flex!important;align-items:center;justify-content:center;min-height:39px;padding:8px 15px;border:1px solid #d58ab1;
+  border-radius:10px;background:#f6b7d5;color:#38172a!important;font-size:14px;font-weight:750;text-decoration:none;
+}
+.production-reels.reel-single-screen .reel-create-song-dialog .reel-floating-head button{display:grid;place-items:center;min-width:34px;width:34px;height:34px;padding:6px;border-radius:9px}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane{
+  display:grid!important;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:16px;
+  padding:0!important;margin:0!important;min-height:0;min-width:0;overflow:visible!important;background:transparent!important;color:var(--production-ink)!important;
+}
+.production-reels.reel-single-screen .reel-ai-settings,.production-reels.reel-single-screen .reel-ai-content{
+  display:flex;flex-direction:column;gap:8px;min-width:0;padding:11px;border:1px solid var(--reel-ui-line);border-radius:11px;background:var(--reel-ui-surface);
+}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane :is(label,strong){font-size:12px;font-weight:650;margin:0;color:var(--production-ink)}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane label:not([hidden]){display:flex;flex-direction:column;gap:4px}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane :is(input,textarea){
+  width:100%;min-width:0;padding:7px 9px;border:1px solid var(--reel-ui-line);border-radius:8px;box-sizing:border-box;
+  background:var(--reel-ui-control);color:var(--production-ink);font-size:13px;line-height:1.3;
+}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicStyle19{height:65px;min-height:45px;resize:none}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicLyrics19{height:clamp(110px,24vh,240px);resize:none}
+.production-reels.reel-single-screen .reel-create-song-dialog .choice-buttons{display:flex;flex-flow:row wrap;gap:5px;margin:0}
+.production-reels.reel-single-screen .reel-create-song-dialog .choice-buttons button{font-size:12px;line-height:1.15;min-height:29px;padding:5px 9px;border-radius:9px;white-space:nowrap}
+.production-reels.reel-single-screen .reel-create-song-dialog .ai-music-options19{gap:6px;margin:0}
+.production-reels.reel-single-screen .reel-create-song-dialog .music-options20{gap:4px;margin:0}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiGenreDescription{margin:0;padding:7px 9px;font-size:12px;line-height:1.25;border-radius:7px}
+.production-reels.reel-single-screen .reel-create-song-dialog .ai-music-actions19{display:flex;align-items:center;gap:5px}
+.production-reels.reel-single-screen .reel-create-song-dialog .ai-music-actions19 label{flex-direction:row!important;align-items:center;gap:6px!important}
+.production-reels.reel-single-screen .reel-create-song-dialog #aiMusicDuration19{width:65px}
+.production-reels.reel-single-screen .reel-create-song-dialog #reelSongActions{
+  display:flex;flex-flow:row wrap;align-items:center;gap:6px;margin:auto 0 0!important;padding:8px!important;border-radius:8px;
+  background:var(--reel-ui-control)!important;color:var(--production-ink)!important;
+}
+.production-reels.reel-single-screen #reelSongActions a[download]{display:none!important}
+.production-reels.reel-single-screen .reel-create-song-dialog #reelSongActions .song-main-action{font-size:14px;min-height:38px;min-width:0;padding:7px 12px}
+.production-reels.reel-single-screen .reel-create-song-dialog #reelSongActions :is(output,small){color:var(--production-ink)!important;font-size:12px;line-height:1.25;margin:0}
+.production-reels.reel-single-screen .reel-create-song-dialog #reelSongActions output:empty{display:none}
+.production-reels.reel-single-screen .reel-create-song-dialog #reelSongActions .song-generate-main:has(>a[download]:only-child){display:none}
+.production-reels.reel-single-screen .reel-create-song-dialog [hidden]{display:none!important}
+@media(max-width:1500px){
+ .production-reels.reel-single-screen #reelInspector .background-tools20{grid-template-columns:minmax(0,.72fr) minmax(0,1.05fr) minmax(0,2.05fr)!important}
+ .production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box{gap:3px!important;padding:3px!important}
+ .production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box>strong{font-size:10px!important}
+ .production-reels.reel-single-screen #reelInspector .background-tools20 :is([data-background-panel14=format],[data-background-panel14=framing]) button{font-size:10px!important;padding:3px!important}
+}
+@media(max-height:850px){
+ .production-reels.reel-single-screen #reelInspector{padding:6px;gap:4px}
+ .production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{gap:5px!important}
+ .production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers>[data-drawer]{padding:5px!important}
+ .production-reels.reel-single-screen .reel-create-song-dialog .reel-ai-settings,.production-reels.reel-single-screen .reel-create-song-dialog .reel-ai-content{gap:6px;padding:8px}
+ .production-reels.reel-single-screen .reel-create-song-dialog .choice-buttons button{min-height:26px;font-size:11px;padding:4px 7px}
+}
+@media(max-width:900px),(max-height:660px){
+ .production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{overflow-y:auto}
+ .production-reels.reel-single-screen dialog.reel-create-song-dialog{overflow:auto!important}
+}
+@media(max-width:650px){
+ .production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane{grid-template-columns:1fr}
+}
