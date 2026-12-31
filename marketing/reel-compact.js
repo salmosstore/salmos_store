@@ -115,6 +115,26 @@
     q('#previousScene').hidden=true;q('#nextScene').hidden=true;sceneOrder.classList.add('reel-scene-actions');
     const addTab=q('[data-bg-mode=add]',tabs),originalTab=q('[data-bg-mode].active',tabs)||q('[data-bg-mode=salmos]',tabs);
     if(addTab&&originalTab){addTab.click();const input=q('#backgroundFile',gallery);if(input){const label=input.closest('label');label.classList.add('reel-add-tile');label.title='Agregar fondo';label.setAttribute('aria-label','Agregar fondo');label.replaceChildren(input,document.createTextNode('+'));addTab.hidden=true;const first=()=>{if(gallery.firstElementChild!==label)gallery.prepend(label);};new MutationObserver(first).observe(gallery,{childList:true});originalTab.click();first();}}
+    // GIPHY has its own compact toolbar and one horizontally scrolling results strip.
+    function arrangeGiphy(){
+      if(!gallery.classList.contains('giphy-gallery'))return;
+      const mine=q('.my-gifs13',gallery),fold=q('.giphy-search-fold',gallery),rights=q('.giphy-permission',gallery),status=q('output',gallery),brand=q('.giphy-attribution',gallery),own=q('.own-gif-shelf14',gallery),remote=q('.giphy-results',gallery);
+      if(!mine||!fold||!rights||!remote)return;
+      let toolbar=q('.reel-giphy-toolbar',gallery),strip=q('.reel-giphy-strip',gallery);
+      if(!toolbar){toolbar=document.createElement('div');toolbar.className='reel-giphy-toolbar';gallery.append(toolbar);}
+      if(!strip){strip=document.createElement('div');strip.className='reel-giphy-strip';gallery.append(strip);}
+      const move=(node,host)=>{if(node&&node.parentElement!==host)host.append(node);};
+      for(const node of [mine,fold,rights,brand])move(node,toolbar);
+      for(const node of [own,remote])move(node,strip);
+      const more=qa('button',gallery).find(b=>b.textContent.trim()==='Ver más');move(more,strip);
+      if(status){status.classList.add('reel-giphy-status');if(status.parentElement!==gallery)gallery.append(status);}
+      const upload=q('.file-button',mine);if(upload&&!upload.classList.contains('reel-gif-upload')){
+        upload.classList.add('reel-gif-upload');upload.title='Subir mis GIFs';
+        for(const node of upload.childNodes)if(node.nodeType===3)node.textContent='+';
+      }
+    }
+    new MutationObserver(arrangeGiphy).observe(gallery,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+    arrangeGiphy();
     // Fixed reading order; keep the original controls and handlers.
     const format=q('[data-background-panel14=format]'),framing=q('[data-background-panel14=framing]'),duration=q('.scene-duration',tools);
     tools.replaceChildren(format,framing,general);format.classList.add('reel-control-box');framing.classList.add('reel-control-box');general.classList.add('reel-control-box','reel-general-controls');
@@ -181,7 +201,12 @@
     context(bg,'background');context(general,'effects','general');context(image,'effects','image');context(add,'add');context(music,'music');
     const imageHeading=document.createElement('div');imageHeading.className='reel-image-heading';
     const imageTitle=document.createElement('strong');imageTitle.textContent='Efectos de imagen';imageHeading.append(imageTitle);
-    if(duration){const dLabel=q('label',duration);if(dLabel)dLabel.classList.add('reel-duration-inline');imageHeading.append(duration);}
+    if(duration){
+      const dLabel=q('label',duration);
+      if(dLabel){dLabel.classList.add('reel-duration-inline');for(const child of dLabel.childNodes)if(child.nodeType===3)child.textContent='Duración de escena (s)';}
+      duration.classList.add('reel-scene-duration-general');
+      general.append(duration);
+    }
     image.prepend(imageHeading);
     const icons={none:'ban',pencil:'pencil',brush:'paintbrush',wipe:'arrows-left-right',before:'circle-half-stroke',zoom:'magnifying-glass-plus',pulse:'expand',slide:'arrow-right',orbit:'arrows-up-down-left-right',spotlight:'sun',polaroid:'image',countdown:'hourglass-half',mirror:'table-columns',fade:'cloud',clean:'shirt',rise:'arrow-up',swing:'rotate',revealDown:'arrow-down'};
     for(const b of qa('#templates [data-template]')){const title=b.querySelector('strong')?.textContent||b.textContent.trim()||b.title;iconButton(b,title,icons[b.dataset.template]||'wand-magic-sparkles');}
@@ -193,9 +218,9 @@
       const d=document.createElement('dialog'),bar=document.createElement('div'),heading=document.createElement('strong'),close=document.createElement('button');d.className='reel-floating-dialog';bar.className='reel-floating-head';heading.textContent=title;iconButton(close,'Cerrar','xmark');close.onclick=()=>d.close();bar.append(heading,close);d.append(bar,content);document.body.append(d);return ()=>{onOpen?.();if(!d.open)d.showModal();};
     }
     const openNarr=modal('Añadir narración',narr,()=>activate('narration'));
-    const openSound=modal('Efectos de sonido',sound,()=>activate('effects','sound'));
+
     const ideas=q('#ideasIcon'),narrBtn=document.createElement('button');iconButton(narrBtn,'Añadir narración','microphone');narrBtn.onclick=openNarr;ideas.before(narrBtn);
-    const soundBtn=document.createElement('button');iconButton(soundBtn,'Efectos de sonido','volume-high');soundBtn.onclick=openSound;imageHeading.append(soundBtn);
+
     const wan=q('[data-main-mode=wan]'),reel=q('[data-main-mode=reel]');if(wan&&reel)reel.after(wan);
     // Music: one full-width strip; generation form opens in a modal without losing its inputs.
     const select=q('#musicCatalog'),modeButtons=qa('[data-select-id=musicCatalog]');
@@ -239,7 +264,25 @@
     const syncMusic=()=>{const ia=select.value==='ai19';if(filter)filter.hidden=!ia;const baseFilter=q('.music-lists',header);if(baseFilter)baseFilter.hidden=ia||select.value!=='original';if(select.value==='original')syncBases();if(!ia&&createDialog.open)createDialog.close();};
     select.addEventListener('change',syncMusic);new MutationObserver(()=>{if(select.value==='original')syncBases();}).observe(results,{childList:true,subtree:true});
     const controls=q('#musicSelectionControls');music.append(controls);
-    const modeHost=modeButtons[0]?.parentElement;if(modeHost)modeHost.classList.add('reel-music-modes');
+    const modeHost=modeButtons[0]?.parentElement;
+    if(modeHost){
+      modeHost.classList.add('reel-music-modes');
+      const soundBtn=document.createElement('button');soundBtn.type='button';soundBtn.textContent='Efectos de sonido';soundBtn.className='reel-sound-tab';soundBtn.setAttribute('aria-pressed','false');
+      const ownMode=modeButtons.find(b=>b.dataset.selectValue==='library');if(ownMode)ownMode.after(soundBtn);else modeHost.append(soundBtn);
+      sound.classList.add('reel-sound-catalog');music.append(sound);
+      const setSoundMode=(on)=>{
+        music.classList.toggle('reel-sound-mode',on);
+        soundBtn.classList.toggle('active',on);soundBtn.setAttribute('aria-pressed',String(on));
+        if(on){sound.hidden=false;header.hidden=true;}
+        else{sound.hidden=true;header.hidden=false;syncMusic();}
+      };
+      soundBtn.onclick=()=>{activate('effects','sound');setSoundMode(true);};
+      modeHost.addEventListener('click',event=>{if(event.target.closest('[data-select-id=musicCatalog]'))setSoundMode(false);},true);
+      select.addEventListener('change',()=>setSoundMode(false));
+      const nativeSound=q('[data-effect-subtab=sound]');
+      if(nativeSound)new MutationObserver(()=>{if(nativeSound.classList.contains('active')&&q('[data-dock=effects]')?.classList.contains('active'))setSoundMode(true);}).observe(nativeSound,{attributes:true,attributeFilter:['class']});
+      context(sound,'effects','sound');
+    }
     const scope=q('#sceneScopeFooter');if(scope){
       // Leave the footer in its original dock, outside the scrolling gallery region.
       scope.classList.add('reel-fixed-scope');

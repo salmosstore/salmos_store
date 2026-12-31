@@ -391,3 +391,84 @@
 @media(max-width:650px){
  .production-reels.reel-single-screen .reel-create-song-dialog #aiMusicCreationPane{grid-template-columns:1fr}
 }
+
+/* 50.34 — only GIPHY, general scene duration, and sound catalog. */
+.production-reels.reel-single-screen #reelInspector #dockDrawers #backgroundGallery.giphy-gallery{
+  display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:4px!important;
+  width:100%;min-width:0;max-width:100%;overflow:visible!important;padding:0!important;
+}
+.production-reels.reel-single-screen #backgroundGallery.giphy-gallery>.reel-add-tile{display:none!important}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-toolbar{
+  display:flex;align-items:center;flex-flow:row nowrap;gap:5px;min-width:0;position:relative;
+}
+.production-reels.reel-single-screen #backgroundGallery .my-gifs13{
+  display:flex!important;flex-flow:row nowrap!important;align-items:center;gap:3px!important;min-width:0;flex:0 1 auto;width:auto!important;padding:0!important;margin:0!important;
+}
+.production-reels.reel-single-screen #backgroundGallery .my-gifs13 :is(button,input,label){font-size:10px!important;white-space:nowrap;margin:0!important;padding:3px 5px!important;min-height:25px;box-sizing:border-box}
+.production-reels.reel-single-screen #backgroundGallery .my-gifs13 input:not([type=file]){width:90px;min-width:55px;max-width:110px}
+.production-reels.reel-single-screen #backgroundGallery .reel-gif-upload{display:grid!important;place-items:center;position:relative;min-width:27px;width:27px;height:27px;font-size:18px!important;border:1px dashed var(--reel-ui-line);border-radius:7px}
+.production-reels.reel-single-screen #backgroundGallery .reel-gif-upload input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold{position:relative;flex:0 0 auto;width:auto!important;max-width:150px;padding:4px 6px!important;margin:0;z-index:3}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold>summary{white-space:nowrap;font-size:10px!important}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold[open]{padding-bottom:4px!important}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold[open]>.giphy-credentials,
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold[open]>.giphy-search-fields{
+  position:absolute;left:0;top:100%;width:min(350px,55vw);box-sizing:border-box;background:var(--production-panel);border:1px solid var(--reel-ui-line);padding:7px!important;margin:0!important;z-index:4;border-radius:6px;
+}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold[open]>.giphy-search-fields{top:calc(100% + 42px)}
+.production-reels.reel-single-screen #backgroundGallery .giphy-search-fold[open]:has(.giphy-credentials[open])>.giphy-search-fields{top:calc(100% + 98px)}
+.production-reels.reel-single-screen #backgroundGallery .giphy-permission{flex:1 1 auto;min-width:0;display:flex!important;flex-direction:row!important;align-items:center;gap:3px!important;white-space:nowrap;font-size:10px!important;padding:0!important;margin:0!important}
+.production-reels.reel-single-screen #backgroundGallery .giphy-permission input{width:13px;height:13px;margin:0}
+.production-reels.reel-single-screen #backgroundGallery .giphy-attribution{flex:0 0 auto;width:85px!important;max-height:19px!important;object-fit:contain;margin-left:auto}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip{display:flex;align-items:flex-start;flex-flow:row nowrap;gap:6px;min-width:0;max-width:100%;width:100%;overflow-x:auto;overflow-y:hidden;padding:1px 0 4px;box-sizing:border-box}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip :is(.own-gif-shelf14,.giphy-results){
+  display:flex!important;flex-flow:row nowrap!important;align-items:flex-start!important;gap:6px!important;flex:0 0 auto!important;min-width:0!important;width:max-content!important;max-width:none!important;max-height:none!important;overflow:visible!important;padding:0!important;margin:0!important;
+}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip article{position:relative;flex:0 0 clamp(78px,11.5vh,124px)!important;width:clamp(78px,11.5vh,124px)!important;min-width:0!important;height:clamp(78px,11.5vh,124px)!important;box-sizing:border-box;padding:2px!important;border-radius:8px;overflow:hidden}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip article>button:first-child{display:block!important;width:100%!important;height:100%!important;min-height:0!important;padding:0!important;border:0}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip article img{width:100%!important;height:100%!important;min-height:0!important;object-fit:cover;border-radius:5px}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip article>a{position:absolute;bottom:2px;left:2px;right:2px;max-width:100%;background:var(--production-panel);padding:2px 3px!important;font-size:9px!important;border-radius:3px}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip .own-gif-shelf14 article>button:not(:first-child){position:absolute;top:3px;right:3px;width:20px!important;min-height:20px!important;padding:0!important}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip>button{flex:0 0 65px;align-self:center;font-size:11px}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-strip>button[hidden]{display:none!important}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-status{font-size:10px;line-height:1.2;margin:0;padding:0}
+.production-reels.reel-single-screen #backgroundGallery .reel-giphy-status:empty{display:none}
+/* Reclaim the spare width in the three groups; scene duration is not transition time. */
+.production-reels.reel-single-screen #reelInspector .background-tools20{
+  grid-template-columns:max-content max-content minmax(0,1fr)!important;gap:3px!important;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box{
+  justify-content:flex-start!important;gap:3px!important;padding:3px 5px!important;height:43px!important;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box>strong{font-size:10px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-controls{
+  display:grid!important;grid-template-columns:auto minmax(0,1fr) auto!important;gap:4px!important;
+}
+.production-reels.reel-single-screen #reelInspector .reel-general-fields{
+  grid-template-columns:repeat(3,minmax(0,1fr)) minmax(32px,.42fr)!important;gap:3px!important;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general{
+  display:flex!important;align-items:center;flex-flow:row nowrap;gap:3px!important;min-width:0;width:auto!important;margin:0!important;padding-left:5px!important;border-left:1px solid var(--reel-ui-line);
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general .reel-duration-inline{
+  display:grid!important;grid-template-rows:10px 23px;gap:1px!important;min-width:0;white-space:nowrap;font-size:9px!important;text-align:center;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general .number-stepper{display:flex!important;align-items:center;justify-content:center;gap:1px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general input{width:26px!important;min-width:0!important;height:23px!important;text-align:center;padding:1px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general button{width:18px!important;min-width:18px!important;min-height:23px!important;padding:1px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-scene-duration-general #confirmSceneDuration{width:25px!important;min-width:25px!important;align-self:flex-end;margin-bottom:1px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 :is([data-background-panel14=format],[data-background-panel14=framing]) button{padding:3px 4px!important;font-size:10px!important}
+/* The fourth tab uses the same music gallery location, not a dialog. */
+.production-reels.reel-single-screen #reelInspector [data-drawer=music]:not(.reel-sound-mode) .reel-sound-catalog{display:none!important}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music].reel-sound-mode :is(#musicResults,#aiMusic19,#ownMusicTools,#musicSelectionControls,#musicTrialBar,.reel-music-filters){display:none!important}
+.production-reels.reel-single-screen #reelInspector [data-drawer=music].reel-sound-mode .reel-music-modes [data-select-id=musicCatalog].active{background:var(--reel-ui-control);color:var(--production-ink);box-shadow:none}
+.production-reels.reel-single-screen #reelInspector .reel-music-modes .reel-sound-tab.active{background:var(--production-accent);color:var(--production-ink)}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode .reel-sound-catalog{display:flex!important;flex-direction:column;gap:5px;min-width:0;width:100%;padding:0;margin:0}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode #soundChoices{display:flex!important;flex-flow:row nowrap!important;gap:6px!important;overflow-x:auto!important;overflow-y:hidden!important;min-width:0;width:100%;max-width:100%;padding:2px 1px 5px!important}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode #soundChoices .sound-choice{flex:0 0 150px!important;width:150px!important;min-width:0}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode #soundChoices .audio-tile{height:54px!important;min-height:54px!important;font-size:11px!important}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode :is(#soundSelectionControls,.sound-event){display:flex;align-items:center;flex-flow:row nowrap;gap:5px;padding:4px;min-width:0;background:var(--production-panel);color:var(--production-ink)}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode :is(#soundSelectionControls,#soundEvents,.sound-event)[hidden]{display:none!important}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode .sound-event strong{width:auto;min-width:0;flex:0 1 auto;white-space:nowrap;font-size:11px}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode :is(#soundSelectionControls,.sound-event) label{display:flex;align-items:center;gap:3px;font-size:10px;white-space:nowrap;margin:0}
+.production-reels.reel-single-screen #reelInspector .reel-sound-mode :is(#soundSelectionControls,.sound-event) input{width:42px;min-width:0}
