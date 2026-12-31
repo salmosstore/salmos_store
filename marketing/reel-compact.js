@@ -127,13 +127,14 @@
       for(const node of [mine,fold,rights,brand])move(node,toolbar);
       for(const node of [own,remote])move(node,strip);
       const more=qa('button',gallery).find(b=>b.textContent.trim()==='Ver más');move(more,strip);
-      if(status){status.classList.add('reel-giphy-status');if(status.parentElement!==gallery)gallery.append(status);}
+      if(status){if(!status.classList.contains('reel-giphy-status'))status.classList.add('reel-giphy-status');if(status.parentElement!==gallery)gallery.append(status);}
       const upload=q('.file-button',mine);if(upload&&!upload.classList.contains('reel-gif-upload')){
         upload.classList.add('reel-gif-upload');upload.title='Subir mis GIFs';
         for(const node of upload.childNodes)if(node.nodeType===3)node.textContent='+';
       }
     }
-    new MutationObserver(arrangeGiphy).observe(gallery,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});
+    // Watch gallery structure only; observing our own class changes can starve the UI thread.
+    new MutationObserver(arrangeGiphy).observe(gallery,{childList:true,subtree:true});
     arrangeGiphy();
     // Fixed reading order; keep the original controls and handlers.
     const format=q('[data-background-panel14=format]'),framing=q('[data-background-panel14=framing]'),duration=q('.scene-duration',tools);
