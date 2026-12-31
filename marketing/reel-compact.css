@@ -95,3 +95,76 @@
 .production-reels.reel-single-screen.wan-mode #dockDrawers{overflow-y:auto}
 @media(max-width:1050px){.production-reels.reel-single-screen:not(.reel-home) .workspace{grid-template-columns:68px minmax(150px,24vw) 50px minmax(0,1fr)}}
 @media(max-height:710px),(max-width:900px){.production-reels.reel-single-screen #dockDrawers{overflow-y:auto}}
+
+/* v50.32: the old background drawer occupied 100% of the available height.
+   Reset old per-tab constraints before displaying the permanent editor sections. */
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers>[data-drawer=background]{
+  height:auto!important;max-height:none!important;min-height:0!important;flex:0 0 auto!important;display:block!important;
+}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers>[data-drawer]:is([data-drawer=effects],[data-drawer=add],[data-drawer=music]){
+  height:auto!important;min-height:0!important;max-height:none!important;flex:0 0 auto!important;
+}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers [data-effect-panel=general]{
+  display:flex!important;align-items:center;gap:3px;flex-wrap:nowrap;min-width:0;
+}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers [data-effect-panel=image]{display:block!important}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{gap:5px;overflow:hidden;flex:1 1 auto!important}
+.production-reels.reel-single-screen:not(.wan-mode) #reelInspector #reelDock{flex-direction:column;min-height:0;max-height:none}
+.production-reels.reel-single-screen.reel-music-open:not(.reel-home) .workspace{height:calc(100dvh - 44px);min-height:0;grid-template-rows:45px minmax(0,1fr)}
+.production-reels.reel-single-screen.reel-music-open:not(.reel-home) :is(.preview-panel,#viewRail){position:relative!important;top:auto;align-self:stretch;height:100%;min-height:0}
+.production-reels.reel-single-screen #reelInspector .background-layout19{height:auto!important;min-height:0!important;max-height:none!important;flex:none!important}
+.production-reels.reel-single-screen #reelInspector .background-layout19>.background-body19{height:auto!important;min-height:0!important;max-height:none!important;flex:none!important}
+.production-reels.reel-single-screen #reelInspector .background-layout19>.background-tools20{
+  display:grid!important;grid-template-columns:minmax(0,.85fr) minmax(0,1.08fr) minmax(0,1.9fr);
+  gap:4px;padding:0;align-items:stretch;flex:none;width:100%;height:auto!important;overflow:visible;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box{
+  display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center;justify-content:flex-start;gap:4px;min-width:0;height:38px;padding:3px 5px;box-sizing:border-box;
+}
+.production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box>strong{white-space:nowrap;font-size:10px;flex:none;margin:0;line-height:1.1}
+.production-reels.reel-single-screen #reelInspector .background-tools20 :is(label,.choice-buttons,.ground-controls10){display:flex;flex-direction:row;flex-wrap:nowrap!important;align-items:center;gap:2px;margin:0!important;padding:0!important;min-width:0}
+.production-reels.reel-single-screen #reelInspector .background-tools20 button{flex:0 1 auto!important;white-space:nowrap!important;padding:3px 5px!important;min-height:25px!important;font-size:10px!important;line-height:1}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-controls>section{display:flex;flex-flow:row nowrap;align-items:center;gap:3px;min-width:0;background:transparent;padding:0;border:0;border-radius:0;flex:1 1 auto}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-general-controls>section:last-of-type{flex:1.5 1 auto}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-choice-source{display:none!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-inline-choice{flex:1 1 auto;min-width:0;white-space:nowrap;font-size:10px}
+.production-reels.reel-single-screen #reelInspector .background-tools20 select{min-width:0;width:auto;max-width:100%;flex:1 1 auto;height:25px;padding:2px;font-size:10px;color:var(--production-ink);background:var(--production-panel)}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-transition-duration{flex:0 0 auto;font-size:10px}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-transition-duration input{width:36px!important;min-width:0;padding:2px!important}
+.production-reels.reel-single-screen #reelInspector .background-tools20 .reel-transition-duration .number-stepper button{width:18px!important;min-width:18px!important;padding:0!important}
+.production-reels.reel-single-screen #reelInspector #templates{display:flex!important;grid-template-columns:none!important;flex-flow:row nowrap!important;gap:4px!important;max-height:49px;overflow-x:auto!important;overflow-y:hidden!important}
+.production-reels.reel-single-screen #reelInspector #templates .effect-choice{flex:0 0 38px!important;width:38px!important;height:36px!important;min-height:0!important}
+.production-reels.reel-single-screen #reelInspector #templates .effect-choice>[data-template]{width:38px!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:4px!important;flex:none!important}
+.production-reels.reel-single-screen #reelInspector #templates .effect-choice:has([data-template][hidden]){display:none!important}
+.production-reels.reel-single-screen :is(#templates,.scene-order,.tabs,.reel-floating-head,.reel-image-heading) button>svg{display:block;width:17px;height:17px;flex:none;pointer-events:none}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody{max-height:none;height:auto;min-height:0;margin:0;padding:2px}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody .form-grid{display:flex!important;flex-flow:row nowrap!important;gap:6px;align-items:center;min-height:0}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody label{white-space:nowrap;min-width:0}
+.production-reels.reel-single-screen #reelInspector #effectSettingsBody input{max-width:48px}
+.production-reels.reel-single-screen #reelInspector #dockDrawers>.add-layout20{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px}
+.production-reels.reel-single-screen #reelInspector .add-layout20 [data-add-panel14]{display:flex!important;gap:3px;padding:4px;min-height:0}
+.production-reels.reel-single-screen #reelInspector .add-layout20 .inline-section-title20{margin:0;font-size:11px;line-height:1.1}
+.production-reels.reel-single-screen #reelInspector #reelTextToolbar{padding:0;min-height:0;gap:3px}
+.production-reels.reel-single-screen #reelInspector #reelTextToolbar button{min-height:25px;padding:3px 5px}
+.production-reels.reel-single-screen #reelInspector #reelTextShelf:empty{display:none}
+.production-reels.reel-single-screen #reelInspector #reelTextShelf .reel-text-sample{height:35px;min-height:35px;font-size:10px;padding:3px}
+.production-reels.reel-single-screen #reelInspector #reelImageShelf20 .saved-image-card515{flex:0 0 56px!important;width:56px!important;gap:2px}
+.production-reels.reel-single-screen #reelInspector #reelImageShelf20 .image-card-actions519 button{height:20px;min-height:20px;width:22px;padding:2px}
+.production-reels.reel-single-screen #reelInspector #musicResults .audio-choice-grid{display:flex!important;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;max-height:65px}
+.production-reels.reel-single-screen #reelInspector #musicResults .audio-choice-card{height:41px;min-height:41px;max-height:41px}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls:not([hidden]){display:flex!important;flex-flow:row nowrap!important;gap:4px;align-items:center;min-height:0;max-height:none;padding:4px;margin:0;background:var(--production-panel)!important;color:var(--production-ink)!important}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls .placed-song-row{display:flex!important;flex-flow:row nowrap!important;align-items:center;gap:4px;flex:1;min-width:0}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls :is(.placed-song-heading,.placed-song-name,.mix-inline,.placed-music-actions){color:var(--production-ink)!important;white-space:nowrap;min-width:0}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls .placed-song-name{font-size:10px}
+.production-reels.reel-single-screen #reelInspector #musicSelectionControls button{min-height:25px;padding:3px 5px}
+.production-reels.reel-single-screen #reelInspector #sceneScopeFooter{flex:0 0 auto;min-height:30px;padding:4px;margin:0}
+@media(max-width:1400px){
+ .production-reels.reel-single-screen #reelInspector .background-tools20{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.6fr)}
+ .production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box{gap:2px;padding:3px}
+ .production-reels.reel-single-screen #reelInspector .background-tools20>.reel-control-box>strong{font-size:9px}
+ .production-reels.reel-single-screen #reelInspector .background-tools20 .reel-inline-choice{font-size:9px}
+ .production-reels.reel-single-screen #reelInspector .background-tools20 button{font-size:9px!important;padding:3px!important}
+}
+@media(max-height:710px),(max-width:900px){
+ .production-reels.reel-single-screen:not(.wan-mode) #reelInspector #dockDrawers{overflow-y:auto}
+}

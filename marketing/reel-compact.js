@@ -68,7 +68,35 @@
     originalRender(host,tracks,options);
   };
   function iconButton(b,label,icon){
-    if(!b)return;b.type='button';b.title=label;b.setAttribute('aria-label',label);b.innerHTML='<i class="fa-solid fa-'+icon+'" aria-hidden="true"></i>';
+    if(!b)return;b.type='button';b.title=label;b.setAttribute('aria-label',label);
+    // Inline vector icons: this iframe does not load the Font Awesome font.
+    const paths={
+      clone:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+      trash:'<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
+      microphone:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
+      xmark:'<path d="m6 6 12 12M18 6 6 18"/>',
+      ban:'<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>',
+      pencil:'<path d="m4 17 13-13 3 3L7 20l-4 1zM14 7l3 3"/>',
+      paintbrush:'<path d="m10 14 8-10 2 2-9 10M10 14c-4-2-6 1-7 5 5 0 8-1 8-3z"/>',
+      'arrows-left-right':'<path d="M3 7h18m-4-4 4 4-4 4M21 17H3m4-4-4 4 4 4"/>',
+      'circle-half-stroke':'<circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+      'magnifying-glass-plus':'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6m-3-3v6"/>',
+      expand:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',
+      'arrow-right':'<path d="M3 12h18m-7-7 7 7-7 7"/>',
+      'arrow-up':'<path d="M12 21V3m-7 7 7-7 7 7"/>',
+      'arrow-down':'<path d="M12 3v18m-7-7 7 7 7-7"/>',
+      'arrows-up-down-left-right':'<path d="M12 3v18M3 12h18m-12-6 3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3"/>',
+      sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+      image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 6-5 4 4 3-3 5 4"/>',
+      'hourglass-half':'<path d="M6 3h12M6 21h12M7 3v4l5 5-5 5v4M17 3v4l-5 5 5 5v4"/>',
+      'table-columns':'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+      cloud:'<path d="M7 18a4 4 0 1 1 0-8 6 6 0 0 1 11-2 5 5 0 0 1 0 10z"/>',
+      shirt:'<path d="m8 3-6 4 3 6 3-2v10h8V11l3 2 3-6-6-4c0 4-8 4-8 0z"/>',
+      rotate:'<path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/>',
+      'volume-high':'<path d="M3 9h4l5-4v14l-5-4H3zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+      'wand-magic-sparkles':'<path d="m4 20 13-13 3 3L7 23M7 3v6M4 6h6M18 1v4m-2-2h4M19 16v4m-2-2h4"/>'
+    };
+    b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(paths[icon]||paths['wand-magic-sparkles'])+'</svg>';
   }
   function install(){
     if(installed)return;
@@ -91,6 +119,39 @@
     const format=q('[data-background-panel14=format]'),framing=q('[data-background-panel14=framing]'),duration=q('.scene-duration',tools);
     tools.replaceChildren(format,framing,general);format.classList.add('reel-control-box');framing.classList.add('reel-control-box');general.classList.add('reel-control-box','reel-general-controls');
     const generalTitle=document.createElement('strong');generalTitle.textContent='Efectos generales';general.prepend(generalTitle);
+    // Each control group stays visible and takes exactly one row, independently of active context.
+    format.hidden=framing.hidden=general.hidden=image.hidden=false;
+    const keepVisible=()=>{for(const panel of [general,image])if(panel.hidden)panel.hidden=false;};
+    const visibility=new MutationObserver(keepVisible);
+    for(const panel of [general,image])visibility.observe(panel,{attributes:true,attributeFilter:['hidden']});
+    // Keep the original controls and invoke their original handlers from compact dropdowns.
+    // No effect or project state is stored in the presentation layer.
+    function compactChoice(buttons,heading,host){
+      if(!buttons.length)return;
+      const label=document.createElement('label'),select=document.createElement('select');
+      label.className='reel-inline-choice';label.append(document.createTextNode(heading),select);
+      select.setAttribute('aria-label',heading);
+      for(const [i,button] of buttons.entries()){select.append(new Option(button.textContent.trim(),String(i)));button.classList.add('reel-choice-source');}
+      const sync=()=>{const i=buttons.findIndex(b=>b.classList.contains('active'));if(i>=0)select.value=String(i);select.disabled=buttons.every(b=>b.disabled);};
+      select.onchange=()=>{const button=buttons[Number(select.value)];if(button&&!button.disabled)button.click();};
+      const observer=new MutationObserver(sync);
+      for(const button of buttons)observer.observe(button,{attributes:true,attributeFilter:['class','disabled']});
+      host.append(label);sync();
+    }
+    const formatButtons=qa('[data-select-id=ratio]',format);
+    const ratioNames={'9:16':'9:16','4:5':'4:5','1:1':'1:1'};
+    for(const button of formatButtons){button.title=button.textContent;button.textContent=ratioNames[button.dataset.selectValue]||button.textContent;}
+    const formatLabel=q('#ratio',format)?.closest('label');if(formatLabel)for(const child of [...formatLabel.childNodes])if(child.nodeType===3)child.textContent='';
+    const groundNames={none:'Sin apoyo',shadow:'Piso y sombra',near:'Cercano'};
+    for(const button of qa('[data-ground10]',framing)){button.title=button.textContent;button.textContent=groundNames[button.dataset.ground10]||button.textContent;}
+    for(const [key,name] of [['entryFx','Entrada'],['exitFx','Salida']]){
+      const buttons=qa('[data-edge-key="'+key+'"]',general),host=buttons[0]?.closest('section');
+      if(host){const heading=q('strong',host);if(heading)heading.hidden=true;compactChoice(buttons,name,host);}
+    }
+    const transitions=qa('[data-select-id=transition]',general);
+    if(transitions.length){const label=q('#transition',general)?.closest('label');if(label){label.classList.add('reel-choice-source');compactChoice(transitions,'Transición',label.closest('section')||general);}}
+    const transitionDuration=q('#transitionDuration',general)?.closest('label');if(transitionDuration){for(const child of [...transitionDuration.childNodes])if(child.nodeType===3)child.textContent='Seg. ';transitionDuration.title='Duración de la transición';transitionDuration.classList.add('reel-transition-duration');}
+
     context(bg,'background');context(general,'effects','general');context(image,'effects','image');context(add,'add');context(music,'music');
     const imageHeading=document.createElement('div');imageHeading.className='reel-image-heading';imageHeading.textContent='Efectos de imagen';
     if(duration)imageHeading.append(duration);image.prepend(imageHeading);
@@ -112,7 +173,7 @@
     const select=q('#musicCatalog'),modeButtons=qa('[data-select-id=musicCatalog]');
     for(const b of modeButtons){if(b.dataset.selectValue==='original')b.textContent='Bases';if(b.dataset.selectValue==='ai19')b.textContent='IA';if(b.dataset.selectValue==='library')b.textContent='Mis audios';}
     const header=document.createElement('div');header.className='reel-music-filters';
-    const genre=document.createElement('label');genre.className='compact-genre-select';genre.title='Filtrar por género';genre.innerHTML='<i class="fa-solid fa-filter" aria-hidden="true"></i>';
+    const genre=document.createElement('label');genre.className='compact-genre-select';genre.title='Filtrar por género';genre.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>';
     const genreSelect=document.createElement('select');genreSelect.id='compactGenreSelect';genreSelect.setAttribute('aria-label','Filtrar canciones por género');genreSelect.append(new Option('Todos los géneros',''));genre.append(genreSelect);
     const filter=q('.song-filter',library);if(filter)header.append(filter);header.append(genre);
     const musicHead=q('.music-heading',music);if(musicHead)musicHead.append(header);else music.prepend(header);
@@ -137,6 +198,13 @@
     const syncMusic=()=>{const ia=select.value==='ai19';if(filter)filter.hidden=!ia;const baseFilter=q('.music-lists',header);if(baseFilter)baseFilter.hidden=ia||select.value!=='original';if(select.value==='original')syncBases();if(!ia&&createDialog.open)createDialog.close();};
     select.addEventListener('change',syncMusic);new MutationObserver(()=>{if(select.value==='original')syncBases();}).observe(results,{childList:true,subtree:true});
     const controls=q('#musicSelectionControls');music.append(controls);syncMusic();
+    // The visible editor must never depend on an invisible navigation tab.
+    const mainPanels=[bg,effects,add,music];
+    const syncPanelVisibility=()=>{if(document.body.classList.contains('wan-mode'))return;for(const panel of mainPanels)if(panel.hidden)panel.hidden=false;keepVisible();};
+    const panelsObserver=new MutationObserver(syncPanelVisibility);
+    for(const panel of mainPanels)panelsObserver.observe(panel,{attributes:true,attributeFilter:['hidden']});
+    new MutationObserver(syncPanelVisibility).observe(document.body,{attributes:true,attributeFilter:['class']});
+    syncPanelVisibility();
     document.body.classList.add('compact-reel-layout','reel-single-screen');
     if(lastGallery&&select.value==='ai19')renderCompact(lastGallery.host,lastGallery.tracks,lastGallery.options);
   }
