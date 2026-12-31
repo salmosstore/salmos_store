@@ -220,7 +220,10 @@
     }
     const openNarr=modal('Añadir narración',narr,()=>activate('narration'));
 
-    const ideas=q('#ideasIcon'),narrBtn=document.createElement('button');iconButton(narrBtn,'Añadir narración','microphone');narrBtn.onclick=openNarr;ideas.before(narrBtn);
+    const narrBtn=document.createElement('button');iconButton(narrBtn,'Añadir narración','microphone');narrBtn.onclick=openNarr;
+    narrBtn.style.display='inline-flex';narrBtn.style.alignItems='center';narrBtn.style.justifyContent='center';narrBtn.style.gap='4px';
+    const narrIcon=narrBtn.querySelector('svg');narrIcon.setAttribute('width','14');narrIcon.setAttribute('height','14');narrIcon.style.cssText='width:14px;height:14px;flex:0 0 14px;pointer-events:none';
+    narrBtn.append(document.createTextNode('Narración'));
 
     const wan=q('[data-main-mode=wan]'),reel=q('[data-main-mode=reel]');if(wan&&reel)reel.after(wan);
     // Music: one full-width strip; generation form opens in a modal without losing its inputs.
@@ -270,6 +273,7 @@
       modeHost.classList.add('reel-music-modes');
       const soundBtn=document.createElement('button');soundBtn.type='button';soundBtn.textContent='Efectos de sonido';soundBtn.className='reel-sound-tab';soundBtn.setAttribute('aria-pressed','false');
       const ownMode=modeButtons.find(b=>b.dataset.selectValue==='library');if(ownMode)ownMode.after(soundBtn);else modeHost.append(soundBtn);
+      soundBtn.after(narrBtn);
       sound.classList.add('reel-sound-catalog');music.append(sound);
       const setSoundMode=(on)=>{
         music.classList.toggle('reel-sound-mode',on);
