@@ -4,6 +4,7 @@
   const q=(s,root=document)=>root.querySelector(s),qa=(s,root=document)=>[...root.querySelectorAll(s)];
   const visual=['background','add','effects'];
   const audio=window.SalmosAudioStudio;
+  window.SalmosReelsCore.templates.push(...[['rise','Ascenso suave','El producto sube suavemente.'],['swing','Balanceo','Oscilación suave de la prenda.'],['revealDown','Revelación vertical','La imagen se revela de arriba hacia abajo.']].filter(([id])=>!window.SalmosReelsCore.templates.some(t=>t.id===id)).map(([id,name,description])=>({id,name,description})));
   let installed=false,selected='',lastGallery=null,genreValue='';
   const originalRender=audio.renderSongGallery,originalSync=audio.syncSongPlayback;
   const genreOf=t=>String(t.request?.galleryStyle??t.request?.style??'');
@@ -47,7 +48,7 @@
     select.replaceChildren(new Option('Todos los géneros',''),...styles.map(id=>new Option(genres[id]?.[0]||id,id)));
     if(!styles.includes(genreValue))genreValue='';select.value=genreValue;
     const filtered=visible.filter(t=>(!genreValue||genreOf(t)===genreValue)&&(!options.filter||options.filter.includes({lyrics:hasLyrics(t)})));
-    host.replaceChildren();host.classList.add('compact-song-strip');
+    host.replaceChildren();host.classList.add('compact-song-strip');const add=document.createElement('button');add.type='button';add.className='reel-add-tile';add.textContent='+';add.title='Crear canción con IA';add.onclick=()=>window.SalmosOpenReelSongForm?.();host.append(add);
     if(!filtered.length){const empty=document.createElement('span');empty.className='compact-empty';empty.textContent=visible.length?'No hay canciones para estos filtros.':options.empty||'Tus canciones aparecerán acá.';host.append(empty);}
     for(const t of filtered){
       const b=document.createElement('button'),name=document.createElement('strong'),genre=document.createElement('span'),date=document.createElement('small');
@@ -66,68 +67,78 @@
     }
     originalRender(host,tracks,options);
   };
-  function wrap(panel,leftNodes,rightNodes){
-    const left=document.createElement('div'),right=document.createElement('div');
-    left.className='compact-effect-gallery';right.className='compact-effect-controls';
-    left.append(...leftNodes.filter(Boolean));right.append(...rightNodes.filter(Boolean));panel.append(left,right);panel.classList.add('compact-effect-panel');
+  function iconButton(b,label,icon){
+    if(!b)return;b.type='button';b.title=label;b.setAttribute('aria-label',label);b.innerHTML='<i class="fa-solid fa-'+icon+'" aria-hidden="true"></i>';
   }
   function install(){
     if(installed)return;
     const drawers=q('#dockDrawers'),ai=q('#aiMusic19'),created=q('#aiMusicCreationPane'),generated=q('#aiMusicGeneratedPane'),library=q('#aiMusicLibrary');
     if(!drawers||!ai||!created||!generated||!library)return;
+    const bg=q('[data-drawer=background]'),add=q('[data-drawer=add]'),effects=q('[data-drawer=effects]'),music=q('[data-drawer=music]'),nav=q('#dockButtons'),rail=q('.motion-rail19'),body=q('.background-body19'),gallery=q('#backgroundGallery'),tabs=q('.background-tabs'),tools=q('.background-tools20'),general=q('[data-effect-panel=general]'),image=q('[data-effect-panel=image]');
+    if(![bg,add,effects,music,nav,rail,body,gallery,tabs,tools,general,image].every(Boolean))return;
     installed=true;
-    // All three visual groups stay together. The original navigation still activates the relevant scene context.
-    const syncVisual=()=>{
-      const active=q('#dockButtons [data-dock].active')?.dataset.dock;
-      document.body.classList.toggle('compact-visual-open',visual.includes(active));
-    };
-    const nav=q('#dockButtons');new MutationObserver(syncVisual).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});syncVisual();
-    for(const id of visual){
-      const panel=q('[data-drawer='+id+']'),button=q('[data-dock='+id+']');
-      const activate=event=>{
-        if(!document.body.classList.contains('compact-visual-open')||button.classList.contains('active'))return;
-        if(event.type==='focusin'||event.target.closest('button,input,label,select,textarea,summary'))button.click();
-      };
-      panel.addEventListener('click',activate,true);panel.addEventListener('focusin',activate);
-    }
-    const layout=q('.background-layout19'),body=q('.background-body19'),rail=q('.motion-rail19'),tabs=q('.background-tabs'),gallery=q('#backgroundGallery');
+    const activate=(id,sub)=>{const button=q('[data-dock='+id+']');if(button&&!button.classList.contains('active'))button.click();if(sub){const b=q('[data-effect-subtab='+sub+']');if(b&&!b.classList.contains('active'))b.click();}};
+    const context=(el,id,sub)=>el.addEventListener('pointerdown',event=>{if(event.target.closest('button,input,label,select,textarea,summary'))activate(id,sub);},true);
+    const work=q('.workspace');work.insertBefore(rail,q('#reelInspector'));rail.hidden=false;rail.id='reelMotionRail';context(rail,'background');
+    q('#componentList').classList.add('reel-component-hidden');nav.classList.add('reel-context-nav');
+    const sceneHead=q('.scene-heading'),sceneAdd=q('#addScene'),sceneOrder=q('.scene-order');
+    sceneHead.append(sceneAdd);sceneAdd.classList.add('reel-add-scene');sceneAdd.setAttribute('aria-label','Agregar escena');sceneAdd.title='Agregar escena';
+    for(const [id,label,icon] of [['duplicateScene','Duplicar escena','clone'],['deleteScene','Eliminar escenas','trash']])iconButton(q('#'+id),label,icon);
+    q('#previousScene').hidden=true;q('#nextScene').hidden=true;sceneOrder.classList.add('reel-scene-actions');
     const addTab=q('[data-bg-mode=add]',tabs),originalTab=q('[data-bg-mode].active',tabs)||q('[data-bg-mode=salmos]',tabs);
-    addTab.click();const addLabel=q('#backgroundFile',gallery)?.closest('label');
-    if(addLabel){
-      addLabel.classList.add('compact-add-background');addTab.hidden=true;
-      const addFirst=()=>{if(gallery.firstElementChild!==addLabel)gallery.prepend(addLabel);};
-      new MutationObserver(addFirst).observe(gallery,{childList:true});originalTab.click();addFirst();
+    if(addTab&&originalTab){addTab.click();const input=q('#backgroundFile',gallery);if(input){const label=input.closest('label');label.classList.add('reel-add-tile');label.title='Agregar fondo';label.setAttribute('aria-label','Agregar fondo');label.replaceChildren(input,document.createTextNode('+'));addTab.hidden=true;const first=()=>{if(gallery.firstElementChild!==label)gallery.prepend(label);};new MutationObserver(first).observe(gallery,{childList:true});originalTab.click();first();}}
+    // Fixed reading order; keep the original controls and handlers.
+    const format=q('[data-background-panel14=format]'),framing=q('[data-background-panel14=framing]'),duration=q('.scene-duration',tools);
+    tools.replaceChildren(format,framing,general);format.classList.add('reel-control-box');framing.classList.add('reel-control-box');general.classList.add('reel-control-box','reel-general-controls');
+    const generalTitle=document.createElement('strong');generalTitle.textContent='Efectos generales';general.prepend(generalTitle);
+    context(bg,'background');context(general,'effects','general');context(image,'effects','image');context(add,'add');context(music,'music');
+    const imageHeading=document.createElement('div');imageHeading.className='reel-image-heading';imageHeading.textContent='Efectos de imagen';
+    if(duration)imageHeading.append(duration);image.prepend(imageHeading);
+    const icons={none:'ban',pencil:'pencil',brush:'paintbrush',wipe:'arrows-left-right',before:'circle-half-stroke',zoom:'magnifying-glass-plus',pulse:'expand',slide:'arrow-right',orbit:'arrows-up-down-left-right',spotlight:'sun',polaroid:'image',countdown:'hourglass-half',mirror:'table-columns',fade:'cloud',clean:'shirt',rise:'arrow-up',swing:'rotate',revealDown:'arrow-down'};
+    for(const b of qa('#templates [data-template]')){const title=b.querySelector('strong')?.textContent||b.textContent.trim()||b.title;iconButton(b,title,icons[b.dataset.template]||'wand-magic-sparkles');}
+    const usage=q('#usageDetails');document.body.append(usage);usage.classList.add('reel-usage-popover');
+    new MutationObserver(()=>{if(usage.hidden)return;const a=window.SalmosUsageAnchor;if(!a)return;usage.style.left=Math.max(8,Math.min(innerWidth-310,a.right+7))+'px';usage.style.top=Math.max(8,Math.min(innerHeight-160,a.top))+'px';}).observe(usage,{attributes:true,attributeFilter:['hidden'],childList:true});
+    document.addEventListener('pointerdown',event=>{if(!usage.hidden&&!usage.contains(event.target)&&!event.target.closest('.usage-badge'))usage.hidden=true;});
+    const sound=q('[data-effect-panel=sound]'),narr=q('[data-drawer=narration]');
+    function modal(title,content,onOpen){
+      const d=document.createElement('dialog'),bar=document.createElement('div'),heading=document.createElement('strong'),close=document.createElement('button');d.className='reel-floating-dialog';bar.className='reel-floating-head';heading.textContent=title;iconButton(close,'Cerrar','xmark');close.onclick=()=>d.close();bar.append(heading,close);d.append(bar,content);document.body.append(d);return ()=>{onOpen?.();if(!d.open)d.showModal();};
     }
-    const motion=document.createElement('button');motion.type='button';motion.textContent='Movimiento';motion.setAttribute('aria-pressed','false');
-    rail.hidden=true;body.append(rail);tabs.append(motion);
-    motion.onclick=()=>{rail.hidden=false;gallery.hidden=true;motion.classList.add('active');motion.setAttribute('aria-pressed','true');qa('[data-bg-mode]',tabs).forEach(b=>b.classList.remove('active'));};
-    for(const b of qa('[data-bg-mode]',tabs))b.addEventListener('click',()=>{rail.hidden=true;gallery.hidden=false;motion.classList.remove('active');motion.setAttribute('aria-pressed','false');});
-    // Keep the existing effect buttons and timing inputs, including confirm/reset.
-    wrap(q('[data-effect-panel=image]'),[q('#templates')],[q('#effectSettingsBody')]);
-    wrap(q('[data-effect-panel=sound]'),[q('#soundChoices')],[q('#soundSelectionControls'),q('#soundEvents')]);
-    const general=q('[data-effect-panel=general]'),duration=q('#transitionDuration')?.closest('label');
-    const generalNodes=[...general.children];wrap(general,generalNodes,[duration]);
-    // IA: launcher, filter strip, same-sized song cards, then creation controls.
-    const launcher=document.createElement('a');launcher.className='button compact-reel-launcher';launcher.href=audio.launcherFile;launcher.download='INICIAR_SALMOS.bat';launcher.textContent='↓ Descargar iniciador';
-    ai.prepend(launcher);ai.insertBefore(generated,created);
-    const header=document.createElement('div');header.className='compact-song-heading';header.append(q('h3',generated));
-    const genre=document.createElement('label');genre.className='compact-genre-select';genre.title='Filtrar por género';
-    genre.innerHTML='<i class="fa-solid fa-filter" aria-hidden="true"></i><span aria-hidden="true">⌄</span>';
-    const select=document.createElement('select');select.id='compactGenreSelect';select.setAttribute('aria-label','Filtrar canciones por género');select.append(new Option('Todos los géneros',''));
-    select.onchange=()=>{genreValue=select.value;if(lastGallery)renderCompact(lastGallery.host,lastGallery.tracks,lastGallery.options);};genre.append(select);header.append(genre);generated.prepend(header);
-    const filter=q('.song-filter',library);if(filter){header.insertBefore(filter,genre);}
+    const openNarr=modal('Añadir narración',narr,()=>activate('narration'));
+    const openSound=modal('Efectos de sonido',sound,()=>activate('effects','sound'));
+    const ideas=q('#ideasIcon'),narrBtn=document.createElement('button');iconButton(narrBtn,'Añadir narración','microphone');narrBtn.onclick=openNarr;ideas.before(narrBtn);
+    const soundBtn=document.createElement('button');iconButton(soundBtn,'Efectos de sonido','volume-high');soundBtn.onclick=openSound;imageHeading.append(soundBtn);
+    const wan=q('[data-main-mode=wan]'),reel=q('[data-main-mode=reel]');if(wan&&reel)reel.after(wan);
+    // Music: one full-width strip; generation form opens in a modal without losing its inputs.
+    const select=q('#musicCatalog'),modeButtons=qa('[data-select-id=musicCatalog]');
+    for(const b of modeButtons){if(b.dataset.selectValue==='original')b.textContent='Bases';if(b.dataset.selectValue==='ai19')b.textContent='IA';if(b.dataset.selectValue==='library')b.textContent='Mis audios';}
+    const header=document.createElement('div');header.className='reel-music-filters';
+    const genre=document.createElement('label');genre.className='compact-genre-select';genre.title='Filtrar por género';genre.innerHTML='<i class="fa-solid fa-filter" aria-hidden="true"></i>';
+    const genreSelect=document.createElement('select');genreSelect.id='compactGenreSelect';genreSelect.setAttribute('aria-label','Filtrar canciones por género');genreSelect.append(new Option('Todos los géneros',''));genre.append(genreSelect);
+    const filter=q('.song-filter',library);if(filter)header.append(filter);header.append(genre);
+    const musicHead=q('.music-heading',music);if(musicHead)musicHead.append(header);else music.prepend(header);
+    genreSelect.onchange=()=>{genreValue=genreSelect.value;if(select.value==='ai19'&&lastGallery)renderCompact(lastGallery.host,lastGallery.tracks,lastGallery.options);else syncBases();};
     const actionHost=document.createElement('div');actionHost.id='compactSongActions';actionHost.hidden=true;library.append(actionHost);
-    new MutationObserver(()=>{const isAI=library.parentElement===generated;if(filter&&filter.parentElement!==(isAI?header:library)){if(isAI)header.insertBefore(filter,genre);else library.prepend(filter);}if(!isAI)actionHost.hidden=true;}).observe(generated.parentElement.parentElement,{childList:true,subtree:true});
-    // Move only existing nodes, never copy inputs or listeners.
-    const heading=document.createElement('strong');heading.className='compact-create-title';heading.textContent='Generar una canción nueva';
-    const basics=document.createElement('div'),styles=document.createElement('div'),words=document.createElement('div');
-    basics.className='compact-music-basics';styles.className='compact-music-styles';words.className='compact-music-words';
-    const style=q('#aiStyleChoices19');basics.append(q('#aiMusicName19').closest('label'),q('.ai-music-options19',created));
-    styles.append(style.previousElementSibling,style,q('#aiGenreDescription'),...qa('.music-options20',created));
-    words.append(q('#aiMusicStyle19').closest('label'),q('#aiMusicLyrics19').closest('label'));
-    created.prepend(heading,basics,styles,words);
-    document.body.classList.add('compact-reel-layout');
-    if(lastGallery&&q('#musicCatalog').value==='ai19')renderCompact(lastGallery.host,lastGallery.tracks,lastGallery.options);
+    const createDialog=document.createElement('dialog');createDialog.className='reel-floating-dialog reel-create-song-dialog';const close=document.createElement('button');iconButton(close,'Cerrar creación de canción','xmark');close.onclick=()=>createDialog.close();
+    const title=document.createElement('strong');title.textContent='Crear canción con IA';const bar=document.createElement('div');bar.className='reel-floating-head';bar.append(title,close);
+    const launcher=document.createElement('a');launcher.className='button';launcher.href=audio.launcherFile;launcher.download='INICIAR_SALMOS.bat';launcher.textContent='↓ Descargar iniciador';createDialog.append(bar,launcher,created);ai.prepend(createDialog);
+    window.SalmosOpenReelSongForm=()=>{activate('music');if(select.value!=='ai19'){select.value='ai19';select.dispatchEvent(new Event('change',{bubbles:true}));}if(!createDialog.open)createDialog.showModal();};
+    // The native editor opens its own floating song editor. Keep it above the creation dialog.
+    const upload=q('#musicFile')?.closest('label'),results=q('#musicResults');if(upload){upload.classList.add('reel-add-tile');const input=q('input',upload);upload.replaceChildren(input,document.createTextNode('+'));upload.title='Subir audio de la PC';}
+    function syncBases(){
+      if(select.value!=='original')return;
+      const grid=q('.audio-choice-grid',results);if(!grid)return;
+      const cards=qa('.audio-choice-card',grid);const group=card=>{const text=q('[data-music-track]',card)?.dataset.musicTrackName||'';return text.split('·').slice(1).join('·').trim()||'Otros';};
+      const names=[...new Set(cards.map(group))].sort((a,b)=>a.localeCompare(b,'es')),value=genreSelect.value;
+      genreSelect.replaceChildren(new Option('Todos los géneros',''),...names.map(name=>new Option(name,name)));genreSelect.value=names.includes(value)?value:'';
+      for(const card of cards)card.hidden=!!genreSelect.value&&group(card)!==genreSelect.value;
+      if(upload&&grid.firstElementChild!==upload)grid.prepend(upload);
+      const filters=q('.music-lists',results);if(filters&&filters.parentElement!==header){q('.music-lists',header)?.remove();header.prepend(filters);}
+    }
+    const syncMusic=()=>{const ia=select.value==='ai19';if(filter)filter.hidden=!ia;const baseFilter=q('.music-lists',header);if(baseFilter)baseFilter.hidden=ia||select.value!=='original';if(select.value==='original')syncBases();if(!ia&&createDialog.open)createDialog.close();};
+    select.addEventListener('change',syncMusic);new MutationObserver(()=>{if(select.value==='original')syncBases();}).observe(results,{childList:true,subtree:true});
+    const controls=q('#musicSelectionControls');music.append(controls);syncMusic();
+    document.body.classList.add('compact-reel-layout','reel-single-screen');
+    if(lastGallery&&select.value==='ai19')renderCompact(lastGallery.host,lastGallery.tracks,lastGallery.options);
   }
   const ready=new MutationObserver(()=>{if(document.documentElement.dataset.studioReady==='true'){ready.disconnect();install();}});
   if(document.documentElement.dataset.studioReady==='true')install();else ready.observe(document.documentElement,{attributes:true,attributeFilter:['data-studio-ready']});
